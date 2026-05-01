@@ -18,10 +18,15 @@
     (function() {
       const localHostnames = ['localhost', '127.0.0.1'];
       const isLocal = localHostnames.includes(window.location.hostname);
+      const hostApiBaseMap = {
+        // Set your public backend API URL here before redeploying frontend.
+        'personalfinancehub.netlify.app': 'https://replace-with-your-backend-domain/api',
+      };
+      const mappedApiBase = hostApiBaseMap[window.location.hostname] || '';
       const defaultBase = isLocal
         ? 'http://localhost:4000/api'
         : window.location.origin + '/api';
-      window.PFH_API_BASE = String(window.PFH_API_BASE || '').trim() || defaultBase;
+      window.PFH_API_BASE = String(window.PFH_API_BASE || '').trim() || mappedApiBase || defaultBase;
     })();
   </script>
 </head>
