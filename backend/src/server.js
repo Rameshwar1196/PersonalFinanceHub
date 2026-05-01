@@ -12,9 +12,12 @@ const { initDatabase } = require('./config/database');
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-const dataDir = path.join(__dirname, '../data');
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+// Vercel has a read-only filesystem except /tmp; skip data dir creation in serverless env
+if (!process.env.VERCEL) {
+  const dataDir = path.join(__dirname, '../data');
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
 }
 
 app.use(express.json({ limit: '2mb' }));
@@ -29,27 +32,41 @@ app.use(cors({
   credentials: true,
 }));
 
-app.use('/api/auth', authRoutes);
-app.use('/api/data', dataRoutes);
-
 app.get('/api/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
 app.use(errorHandler);
 
-async function startServer() {
-  try {
-    await initDatabase();
+// Initialize DB once (works for both local and Vercel serverless cold starts)
+let dbInitialized = false;
+let dbInitPromise = null;
 
-    app.listen(PORT, () => {
-      console.log(`Personal Finance Hub API running on http://localhost:${PORT}`);
-      console.log(`Frontend expected at: ${process.env.FRONTEND_URL || 'http://localhost:3000'}`);
-    });
-  } catch (error) {
-    console.error('Failed to initialize database:', error);
-    process.exit(1);
-  }
+function ensureDatabase() {
+  if (dbInitialized) return Promise.resolve();
+  if (dbInitPromise) return dbInitPromise;
+  dbInitPromise = initDatabase()
+    .then(() => { dbInitialized = true; console.log('Database ready.'); })
+    .catch(err => { dbInitPromise = null; throw err; });
+  return dbInitPromise;
 }
 
-startServer();
+// Ensure DB is connected then delegate to route handlers
+app.use('/api/auth', (req, res, next) => {
+  ensureDatabase().then(next).catch(() => res.status(503).json({ error: 'Database not ready. Please retry.' }));
+}, authRoutes);
+app.use('/api/data', (req, res, next) => {
+  ensureDatabase().then(next).catch(() => res.status(503).json({ error: 'Database not ready. Please retry.' }));
+}, dataRoutes);
+
+// Export app for Vercel serverless
+module.exports = app;
+
+// Start local server when run directly (not on Vercel)
+if (require.main === module) {
+  ensureDatabase().catch(() => {});
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Personal Finance Hub API running on http://localhost:${PORT}`);
+    console.log(`Frontend expected at: ${process.env.FRONTEND_URL || 'http://localhost:3000'}`);
+  });
+}

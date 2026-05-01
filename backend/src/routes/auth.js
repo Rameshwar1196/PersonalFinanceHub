@@ -53,10 +53,19 @@ router.post('/register', async (req, res) => {
       [userId, email.toLowerCase(), name, passwordHash]
     );
 
-    try {
-      await sendWelcomeEmail(email, name);
-    } catch (emailError) {
-      console.warn('Welcome email failed but registration succeeded:', emailError);
+    const smtpUser = (process.env.SMTP_USER || '').trim();
+    const smtpPassword = (process.env.SMTP_PASSWORD || '').trim();
+    const smtpConfigured = !!smtpUser && !!smtpPassword && smtpUser !== 'your_email@gmail.com' && smtpPassword !== 'your_app_password';
+
+    if (smtpConfigured) {
+      // Do not block registration on SMTP network latency/timeouts.
+      Promise.resolve()
+        .then(() => sendWelcomeEmail(email, name))
+        .catch((emailError) => {
+          console.warn('Welcome email failed but registration succeeded:', emailError);
+        });
+    } else {
+      console.log('Welcome email skipped: SMTP not configured.');
     }
 
     const accessToken = generateAccessToken(userId, email);
