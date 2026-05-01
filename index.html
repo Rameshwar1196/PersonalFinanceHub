@@ -18,15 +18,31 @@
     (function() {
       const localHostnames = ['localhost', '127.0.0.1'];
       const isLocal = localHostnames.includes(window.location.hostname);
+      const API_BASE_OVERRIDE_KEY = 'pfh_api_base_override';
       const hostApiBaseMap = {
         // Set your public backend API URL here before redeploying frontend.
-        'personalfinancehub.netlify.app': 'https://replace-with-your-backend-domain/api',
+        'personalfinancehub.netlify.app': 'https://personal-finance-hub-pi.vercel.app/api',
       };
+      const params = new URLSearchParams(window.location.search);
+      const apiBaseParam = String(params.get('apiBase') || '').trim();
+      if (apiBaseParam) {
+        try {
+          localStorage.setItem(API_BASE_OVERRIDE_KEY, apiBaseParam);
+        } catch (e) {
+          // Ignore storage restrictions.
+        }
+      }
+      let storedOverride = '';
+      try {
+        storedOverride = String(localStorage.getItem(API_BASE_OVERRIDE_KEY) || '').trim();
+      } catch (e) {
+        storedOverride = '';
+      }
       const mappedApiBase = hostApiBaseMap[window.location.hostname] || '';
       const defaultBase = isLocal
         ? 'http://localhost:4000/api'
         : window.location.origin + '/api';
-      window.PFH_API_BASE = String(window.PFH_API_BASE || '').trim() || mappedApiBase || defaultBase;
+      window.PFH_API_BASE = String(window.PFH_API_BASE || '').trim() || storedOverride || mappedApiBase || defaultBase;
     })();
   </script>
 </head>
