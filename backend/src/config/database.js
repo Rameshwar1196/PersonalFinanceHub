@@ -1,7 +1,9 @@
 const { Pool } = require('pg');
 
-// Supabase pooler can timeout on some local networks, so prefer DIRECT_URL when provided.
-const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
+// On Vercel use pooler (DATABASE_URL); locally use direct connection (DIRECT_URL) to avoid pooler timeout.
+const connectionString = process.env.VERCEL
+  ? (process.env.DATABASE_URL || process.env.DIRECT_URL)
+  : (process.env.DIRECT_URL || process.env.DATABASE_URL);
 
 if (!connectionString) {
   throw new Error('DIRECT_URL or DATABASE_URL environment variable is required');
@@ -15,9 +17,9 @@ const dbSslConfig = process.env.DB_SSL
 const pool = new Pool({
   connectionString,
   ssl: dbSslConfig,
-  connectionTimeoutMillis: 10000,
+  connectionTimeoutMillis: process.env.VERCEL ? 20000 : 10000,
   idleTimeoutMillis: 30000,
-  query_timeout: 15000,
+  query_timeout: 20000,
 });
 
 async function initDatabase() {
