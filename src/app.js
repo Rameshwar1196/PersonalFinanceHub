@@ -202,6 +202,7 @@ const App = (() => {
 
   function setupBackendStatusBadge() {
     const badge = document.getElementById('auth-backend-status');
+    const offlineNote = document.getElementById('auth-offline-note');
     if (!badge) {
       stopBackendStatusPolling();
       return;
@@ -214,6 +215,9 @@ const App = (() => {
         : 'Backend: Offline (start backend server)';
       badge.classList.toggle('is-online', isUp);
       badge.classList.toggle('is-offline', !isUp);
+      if (offlineNote) {
+        offlineNote.classList.toggle('hidden', isUp);
+      }
     };
 
     stopBackendStatusPolling();
@@ -279,6 +283,7 @@ const App = (() => {
             <div class="auth-title">Welcome Back</div>
             <div class="auth-subtitle">Sign in to continue to your personal finance workspace.</div>
             <div id="auth-backend-status" class="auth-backend-status" aria-live="polite">Backend: Checking...</div>
+            <div id="auth-offline-note" class="auth-backend-status is-offline hidden" aria-live="polite">Offline mode: your data is saved only in this browser.</div>
           </div>
 
           <form id="email-login-form">
@@ -357,6 +362,7 @@ const App = (() => {
             <div class="auth-title">Create Account</div>
             <div class="auth-subtitle">Register with email and password to start your workspace.</div>
             <div id="auth-backend-status" class="auth-backend-status" aria-live="polite">Backend: Checking...</div>
+            <div id="auth-offline-note" class="auth-backend-status is-offline hidden" aria-live="polite">Offline mode: your data is saved only in this browser.</div>
           </div>
 
           <form id="email-register-form">
@@ -449,9 +455,8 @@ const App = (() => {
         const users = getUsers();
         const user = users.find(u => u.email === email);
         if (!user) {
-          Helpers.toast('Backend is offline. Start backend on http://localhost:4000 and try again.', 'error');
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Login';
+          Helpers.toast('Backend is offline. Create an account in offline mode first.', 'warning');
+          renderAuthScreen('register');
           return;
         }
         const passwordHash = await hashPassword(password);

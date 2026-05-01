@@ -5,18 +5,52 @@ const InvestmentsModule = (() => {
   const STORAGE_KEY = 'investments_records';
   const MAX_DOC_SIZE_BYTES = 1024 * 1024;
   const MAX_DOC_COUNT = 3;
+  const HISTORY_COLLAPSE_LIMIT = 6;
   let pendingUploadDocs = [];
   const collapsedInvestmentIds = new Set();
+  const historyExpandedState = new Map();
+  const historySectionCollapsedState = new Map();
   let historyUndoState = null;
   let historyUndoTimer = null;
   let activeHistoryModalId = '';
 
   function getInvestments() {
-    return Storage.get(STORAGE_KEY, []);
+    const items = Storage.get(STORAGE_KEY, []);
+    return Array.isArray(items) ? items.map(applyComputedFieldsToInvestment) : [];
   }
 
   function saveInvestments(items) {
-    Storage.set(STORAGE_KEY, items);
+    const normalized = Array.isArray(items) ? items.map(applyComputedFieldsToInvestment) : [];
+    Storage.set(STORAGE_KEY, normalized);
+  }
+
+  function isPremiumDrivenInvestment(item) {
+    const category = String(item?.category || '').toLowerCase();
+    return category === 'lic' || category === 'term-life';
+  }
+
+  function getPaidPremiumTotal(item) {
+    const history = Array.isArray(item?.paymentHistory) ? item.paymentHistory : [];
+    const total = history.reduce((sum, entry) => {
+      if (!entry) return sum;
+      const amount = Number(entry.amount) || 0;
+      return amount > 0 ? sum + amount : sum;
+    }, 0);
+    return Math.round(total * 100) / 100;
+  }
+
+  function applyComputedFieldsToInvestment(item) {
+    if (!item || typeof item !== 'object') return item;
+    if (!isPremiumDrivenInvestment(item)) {
+      return {
+        ...item,
+        value: Math.max(0, Number(item.value) || 0),
+      };
+    }
+    return {
+      ...item,
+      value: getPaidPremiumTotal(item),
+    };
   }
 
   function render() {
@@ -35,7 +69,7 @@ const InvestmentsModule = (() => {
         <div class="section-header" style="margin-top:16px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline btn-sm inv-filter active" data-filter="all">All</button>
-            <button type="button" class="btn btn-outline btn-sm inv-filter" data-filter="lic">LIC</button>
+            <button type="button" class="btn btn-outline btn-sm inv-filter" data-filter="lic">🛡 LIC</button>
             <button type="button" class="btn btn-outline btn-sm inv-filter" data-filter="term-life">Term Life</button>
             <button type="button" class="btn btn-outline btn-sm inv-filter" data-filter="other">Other</button>
             <button type="button" class="btn btn-outline btn-sm" id="inv-bulk-generate-btn">Bulk Update</button>
@@ -73,19 +107,21 @@ const InvestmentsModule = (() => {
               <input id="inv-provider" type="text" class="form-control" placeholder="e.g. LIC, HDFC Life" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="inv-value">Current Value (INR)</label>
-              <input id="inv-value" type="number" class="form-control" min="0" step="1" placeholder="0" />
+              <label class="form-label" for="inv-value">Current Value (INR) - Auto from paid premiums (LIC/Term)</label>
+              <input id="inv-value" type="number" class="form-control" min="0" step="1" placeholder="0" readonly />
             </div>
           </div>
 
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="inv-annual-premium">Annual Premium / Contribution (INR)</label>
-              <input id="inv-annual-premium" type="number" class="form-control" min="0" step="1" placeholder="0" />
+              <label class="form-label" for="inv-premium-per-due">Premium Amount Per Due (INR)</label>
+              <input id="inv-premium-per-due" type="number" class="form-control" min="0" step="1" placeholder="0" />
+              <label class="form-label" for="inv-annual-premium" style="margin-top:8px;">Annual Premium / Contribution (INR) - Auto</label>
+              <input id="inv-annual-premium" type="number" class="form-control" min="0" step="1" placeholder="0" readonly />
             </div>
             <div class="form-group">
-              <label class="form-label" for="inv-next-due">Next Due Date</label>
-              <input id="inv-next-due" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
+              <label class="form-label" for="inv-next-due">Next Due Date (Auto from Plan)</label>
+              <input id="inv-next-due" type="date" class="form-control" min="1000-01-01" max="9999-12-31" readonly />
             </div>
           </div>
 
@@ -98,6 +134,7 @@ const InvestmentsModule = (() => {
                 <option value="half-yearly">Half-Yearly</option>
                 <option value="yearly" selected>Yearly</option>
               </select>
+              <div id="inv-premium-breakup" style="font-size:12px;color:var(--clr-text-muted);margin-top:6px;">Per due premium: ₹0 (Yearly)</div>
             </div>
             <div class="form-group">
               <label class="form-label" for="inv-docs">Upload Documents (PDF/Image)</label>
@@ -123,45 +160,8 @@ const InvestmentsModule = (() => {
             <textarea id="inv-notes" class="form-control" rows="3" placeholder="Optional notes"></textarea>
           </div>
 
-          <div id="inv-bulk-history-toggle-wrap" style="display:none;margin-top:8px;">
-            <button type="button" class="btn btn-outline btn-sm" id="inv-bulk-toggle-btn">Show Bulk History Tools</button>
-          </div>
-
-          <div id="inv-bulk-history-wrap" style="display:none;margin-top:10px;padding:12px;border:1px solid var(--clr-border);border-radius:var(--radius-md);background:var(--clr-surface-alt);">
-            <div class="card-title" style="font-size:14px;margin-bottom:8px;">Bulk Update Paid History</div>
-            <div style="font-size:12px;color:var(--clr-text-muted);margin-bottom:10px;">
-              Use this to mark multiple premium dues as paid in one action.
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label" for="inv-history-bulk-start">From Due Date</label>
-                <input id="inv-history-bulk-start" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="inv-history-bulk-end">To Due Date</label>
-                <input id="inv-history-bulk-end" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label" for="inv-history-bulk-paid-at">Paid On Date</label>
-                <input id="inv-history-bulk-paid-at" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="inv-history-bulk-amount">Paid Amount</label>
-                <input id="inv-history-bulk-amount" type="number" class="form-control" min="1" step="1" />
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="inv-history-bulk-mode">Operation</label>
-              <select id="inv-history-bulk-mode" class="form-control">
-                <option value="upsert" selected>Add/Update paid entries in range</option>
-                <option value="replace">Replace paid entries in range</option>
-              </select>
-            </div>
-            <div style="display:flex;justify-content:flex-end;">
-              <button type="button" class="btn btn-outline btn-sm" id="inv-bulk-apply-btn">Apply Bulk Update</button>
-            </div>
+          <div id="inv-bulk-history-toggle-wrap" style="display:none;margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="inv-open-manage-btn">Open Manage Page</button>
           </div>
 
           <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:8px;">
@@ -218,7 +218,7 @@ const InvestmentsModule = (() => {
       <div id="inv-bulk-update-modal" class="modal-overlay" style="display:none;">
         <div class="modal" style="max-width:900px;max-height:85vh;overflow-y:auto;">
           <div class="modal-header">
-            <h3 class="modal-title">Bulk Generate Investment Plans</h3>
+            <h3 class="modal-title">Update and Generate Premium Plan</h3>
             <button class="modal-close" id="inv-bulk-update-close">x</button>
           </div>
 
@@ -241,7 +241,7 @@ const InvestmentsModule = (() => {
           </div>
 
           <div style="margin-bottom:16px;">
-            <div style="font-size:13px;color:var(--clr-text-muted);margin-bottom:12px;">Or select existing investments to update:</div>
+            <div style="font-size:13px;color:var(--clr-text-muted);margin-bottom:12px;">Select an existing investment to update its premium plan:</div>
             <div style="max-height:180px;overflow-y:auto;border:1px solid var(--clr-border);border-radius:var(--radius-md);padding:10px;" id="inv-bulk-update-list"></div>
           </div>
 
@@ -267,8 +267,9 @@ const InvestmentsModule = (() => {
 
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="inv-bulk-amount">Investment Amount (₹)</label>
+              <label class="form-label" for="inv-bulk-amount">Annual Premium (₹)</label>
               <input type="text" inputmode="decimal" id="inv-bulk-amount" class="form-control" placeholder="e.g., 225000 or 2,25,000" />
+              <div id="inv-bulk-per-due-hint" style="font-size:12px;color:var(--clr-text-muted);margin-top:6px;">Per due premium: ₹0</div>
             </div>
             <div class="form-group">
               <label class="form-label" for="inv-bulk-paid-until">Paid Until Date (optional)</label>
@@ -294,7 +295,7 @@ const InvestmentsModule = (() => {
                 <div style="font-size:20px;font-weight:700;color:var(--clr-primary);" id="inv-bulk-total-count">0</div>
               </div>
               <div style="flex:1;min-width:150px;">
-                <div style="font-size:12px;color:var(--clr-text-muted);margin-bottom:4px;">Total Amount</div>
+                <div style="font-size:12px;color:var(--clr-text-muted);margin-bottom:4px;">Planned Premium Total</div>
                 <div style="font-size:20px;font-weight:700;color:var(--clr-primary);" id="inv-bulk-total-amount">₹0</div>
               </div>
               <div style="flex:1;min-width:150px;">
@@ -308,7 +309,7 @@ const InvestmentsModule = (() => {
 
           <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:12px;">
             <button class="btn btn-outline" id="inv-bulk-update-cancel">Cancel</button>
-            <button class="btn btn-primary" id="inv-bulk-update-apply">Generate Plans</button>
+            <button class="btn btn-primary" id="inv-bulk-update-apply">Update and Generate Plan</button>
           </div>
         </div>
       </div>
@@ -323,12 +324,13 @@ const InvestmentsModule = (() => {
     document.getElementById('inv-contrib-cancel')?.addEventListener('click', closeContributionModal);
     document.getElementById('inv-contrib-save')?.addEventListener('click', saveContribution);
     document.getElementById('inv-docs')?.addEventListener('change', updateDocumentHint);
+    document.getElementById('inv-frequency')?.addEventListener('change', updatePremiumBreakupPreview);
+    document.getElementById('inv-premium-per-due')?.addEventListener('input', updatePremiumBreakupPreview);
     document.getElementById('inv-doc-preview-close')?.addEventListener('click', closeDocPreviewModal);
     document.getElementById('inv-doc-preview-close-btn')?.addEventListener('click', closeDocPreviewModal);
     document.getElementById('inv-history-close')?.addEventListener('click', closeHistoryModal);
     document.getElementById('inv-history-close-btn')?.addEventListener('click', closeHistoryModal);
-    document.getElementById('inv-bulk-apply-btn')?.addEventListener('click', applyBulkHistoryFromModal);
-    document.getElementById('inv-bulk-toggle-btn')?.addEventListener('click', toggleBulkTools);
+    document.getElementById('inv-open-manage-btn')?.addEventListener('click', openManageFromEditModal);
     document.getElementById('inv-bulk-generate-btn')?.addEventListener('click', () => openBulkUpdateModal(''));
     document.getElementById('inv-bulk-update-close')?.addEventListener('click', closeBulkUpdateModal);
     document.getElementById('inv-bulk-update-cancel')?.addEventListener('click', closeBulkUpdateModal);
@@ -357,15 +359,13 @@ const InvestmentsModule = (() => {
     Helpers.enforceDateInput('inv-next-due');
     Helpers.enforceDateInput('inv-start-date');
     Helpers.enforceDateInput('inv-maturity-date');
-    Helpers.enforceDateInput('inv-history-bulk-start');
-    Helpers.enforceDateInput('inv-history-bulk-end');
-    Helpers.enforceDateInput('inv-history-bulk-paid-at');
     Helpers.enforceDateInput('inv-bulk-paid-until');
     Helpers.enforceDateInput('inv-bulk-start-date');
     Helpers.enforceDateInput('inv-bulk-end-date');
 
     renderSummary();
     renderCards('all');
+    updatePremiumBreakupPreview();
   }
 
   function openModal(item = null) {
@@ -374,6 +374,7 @@ const InvestmentsModule = (() => {
     document.getElementById('inv-name').value = item?.name || '';
     document.getElementById('inv-provider').value = item?.provider || '';
     document.getElementById('inv-value').value = item?.value || '';
+    document.getElementById('inv-premium-per-due').value = getPremiumPerDue(item?.annualPremium || 0, item?.frequency || 'yearly') || '';
     document.getElementById('inv-annual-premium').value = item?.annualPremium || '';
     document.getElementById('inv-next-due').value = item?.nextDue || '';
     document.getElementById('inv-frequency').value = item?.frequency || 'yearly';
@@ -381,22 +382,83 @@ const InvestmentsModule = (() => {
     document.getElementById('inv-maturity-date').value = item?.maturityDate || '';
     document.getElementById('inv-notes').value = item?.notes || '';
     const bulkToggleWrapEl = document.getElementById('inv-bulk-history-toggle-wrap');
-    const bulkWrapEl = document.getElementById('inv-bulk-history-wrap');
-    const bulkToggleBtn = document.getElementById('inv-bulk-toggle-btn');
     const canBulkEdit = Boolean(item?.id);
     if (bulkToggleWrapEl) bulkToggleWrapEl.style.display = canBulkEdit ? 'block' : 'none';
-    if (bulkWrapEl) bulkWrapEl.style.display = 'none';
-    if (bulkToggleBtn) bulkToggleBtn.textContent = 'Show Bulk History Tools';
-    document.getElementById('inv-history-bulk-start').value = item?.nextDue || '';
-    document.getElementById('inv-history-bulk-end').value = item?.nextDue || '';
-    document.getElementById('inv-history-bulk-paid-at').value = Helpers.todayISO();
-    document.getElementById('inv-history-bulk-amount').value = item?.annualPremium || '';
-    document.getElementById('inv-history-bulk-mode').value = 'upsert';
     pendingUploadDocs = Array.isArray(item?.documents) ? [...item.documents] : [];
     updateDocumentHint();
     renderDocumentManager();
     document.getElementById('inv-save-btn').dataset.editId = item?.id || '';
     document.getElementById('inv-modal').style.display = 'flex';
+    updatePremiumBreakupPreview();
+  }
+
+  function getFrequencyCyclesPerYear(frequency) {
+    const f = String(frequency || 'yearly').toLowerCase();
+    if (f === 'monthly') return 12;
+    if (f === 'quarterly') return 4;
+    if (f === 'half-yearly') return 2;
+    return 1;
+  }
+
+  function getFrequencyLabel(frequency) {
+    const f = String(frequency || 'yearly').toLowerCase();
+    if (f === 'monthly') return 'Monthly';
+    if (f === 'quarterly') return 'Quarterly';
+    if (f === 'half-yearly') return 'Half-Yearly';
+    return 'Yearly';
+  }
+
+  function getPremiumPerDue(annualPremium, frequency) {
+    const annual = Math.max(0, Number(annualPremium) || 0);
+    const cycles = getFrequencyCyclesPerYear(frequency);
+    if (!cycles) return 0;
+    return Math.round((annual / cycles) * 100) / 100;
+  }
+
+  function normalizeDateInput(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    if (Helpers.isValidISODate(raw)) return raw;
+
+    const slashParts = raw.split('/');
+    if (slashParts.length === 3) {
+      const [d, m, y] = slashParts;
+      const candidate = `${String(y || '').padStart(4, '0')}-${String(m || '').padStart(2, '0')}-${String(d || '').padStart(2, '0')}`;
+      return Helpers.isValidISODate(candidate) ? candidate : '';
+    }
+
+    const dashParts = raw.split('-');
+    if (dashParts.length === 3 && String(dashParts[0] || '').length === 2 && String(dashParts[2] || '').length === 4) {
+      const [d, m, y] = dashParts;
+      const candidate = `${String(y || '').padStart(4, '0')}-${String(m || '').padStart(2, '0')}-${String(d || '').padStart(2, '0')}`;
+      return Helpers.isValidISODate(candidate) ? candidate : '';
+    }
+
+    return '';
+  }
+
+  function getAnnualPremiumFromPerDue(perDuePremium, frequency) {
+    const perDue = Math.max(0, Number(perDuePremium) || 0);
+    const cycles = getFrequencyCyclesPerYear(frequency);
+    return Math.round(perDue * cycles * 100) / 100;
+  }
+
+  function isAmountDueNow(nextDue) {
+    return Helpers.isValidISODate(nextDue || '') && String(nextDue) <= Helpers.todayISO();
+  }
+
+  function updatePremiumBreakupPreview() {
+    const previewEl = document.getElementById('inv-premium-breakup');
+    if (!previewEl) return;
+
+    const perDuePremium = Math.max(0, parseFloat(document.getElementById('inv-premium-per-due')?.value || '0') || 0);
+    const frequency = document.getElementById('inv-frequency')?.value || 'yearly';
+    const annualPremium = getAnnualPremiumFromPerDue(perDuePremium, frequency);
+    const annualEl = document.getElementById('inv-annual-premium');
+    if (annualEl) {
+      annualEl.value = String(Math.round(annualPremium));
+    }
+    previewEl.textContent = `Per due premium: ${Helpers.formatINR(Math.round(perDuePremium))} (${getFrequencyLabel(frequency)})`;
   }
 
   function closeModal() {
@@ -405,13 +467,14 @@ const InvestmentsModule = (() => {
     pendingUploadDocs = [];
   }
 
-  function toggleBulkTools() {
-    const bulkWrapEl = document.getElementById('inv-bulk-history-wrap');
-    const bulkToggleBtn = document.getElementById('inv-bulk-toggle-btn');
-    if (!bulkWrapEl || !bulkToggleBtn) return;
-    const isOpen = bulkWrapEl.style.display !== 'none';
-    bulkWrapEl.style.display = isOpen ? 'none' : 'block';
-    bulkToggleBtn.textContent = isOpen ? 'Show Bulk History Tools' : 'Hide Bulk History Tools';
+  function openManageFromEditModal() {
+    const editId = document.getElementById('inv-save-btn')?.dataset?.editId || '';
+    if (!editId) {
+      Helpers.toast('Save investment first, then open Manage page.', 'warning');
+      return;
+    }
+    closeModal();
+    openHistoryModal(editId);
   }
 
   function openBulkUpdateModal(preselectedId = '') {
@@ -420,11 +483,12 @@ const InvestmentsModule = (() => {
 
     const items = getInvestments();
     const selectedItem = preselectedId ? items.find(item => item.id === preselectedId) : null;
+    const fallbackSelectedId = preselectedId || selectedItem?.id || items[0]?.id || '';
     const listEl = document.getElementById('inv-bulk-update-list');
     if (listEl) {
       listEl.innerHTML = items.map(item => `
         <div style="display:flex;align-items:center;gap:10px;padding:8px;border-bottom:1px solid var(--clr-border);">
-          <input type="radio" name="inv-bulk-selected-item" class="inv-bulk-check" data-item-id="${item.id}" ${preselectedId && preselectedId === item.id ? 'checked' : ''} />
+          <input type="radio" name="inv-bulk-selected-item" class="inv-bulk-check" data-item-id="${item.id}" ${fallbackSelectedId && fallbackSelectedId === item.id ? 'checked' : ''} />
           <div style="flex:1;">
             <div style="font-weight:600;font-size:14px;">${escapeHtml(item.name)}</div>
             <div style="font-size:12px;color:var(--clr-text-muted);">${escapeHtml(item.provider || 'Unknown')} • ${escapeHtml(item.frequency || 'yearly')}</div>
@@ -442,7 +506,15 @@ const InvestmentsModule = (() => {
     document.getElementById('inv-bulk-amount').value = selectedItem?.annualPremium || '';
     document.getElementById('inv-bulk-start-date').value = selectedItem?.startDate || Helpers.todayISO();
     document.getElementById('inv-bulk-end-date').value = selectedItem?.maturityDate || '';
-    document.getElementById('inv-bulk-paid-until').value = '';
+    document.getElementById('inv-bulk-paid-until').value = selectedItem?.lastPremiumPaidAt || '';
+
+    if (!items.length) {
+      document.getElementById('inv-bulk-create-new').checked = true;
+      document.getElementById('inv-bulk-create-fields').style.display = 'flex';
+      document.getElementById('inv-bulk-start-date').value = Helpers.todayISO();
+    } else if (fallbackSelectedId) {
+      syncBulkFormFromSelection(fallbackSelectedId);
+    }
 
     if (!modal.dataset.previewBound) {
       ['inv-bulk-frequency', 'inv-bulk-amount', 'inv-bulk-start-date', 'inv-bulk-end-date', 'inv-bulk-paid-until'].forEach(id => {
@@ -497,13 +569,18 @@ const InvestmentsModule = (() => {
   }
 
   function updateBulkPreview() {
-    const amount = parseInvestmentMoney(document.getElementById('inv-bulk-amount')?.value || '0');
+    const annualPremium = parseInvestmentMoney(document.getElementById('inv-bulk-amount')?.value || '0');
     const startDate = document.getElementById('inv-bulk-start-date')?.value || '';
     const endDate = document.getElementById('inv-bulk-end-date')?.value || '';
     const paidUntil = document.getElementById('inv-bulk-paid-until')?.value || '';
     const frequency = document.getElementById('inv-bulk-frequency')?.value || 'yearly';
+    const perDue = getPremiumPerDue(annualPremium, frequency);
+    const perDueHint = document.getElementById('inv-bulk-per-due-hint');
+    if (perDueHint) {
+      perDueHint.textContent = `Per due premium: ${Helpers.formatINR(Math.round(perDue))}`;
+    }
 
-    if (!amount || !Helpers.isValidISODate(startDate) || !Helpers.isValidISODate(endDate) || startDate > endDate) {
+    if (!annualPremium || !Helpers.isValidISODate(startDate) || !Helpers.isValidISODate(endDate) || startDate > endDate) {
       document.getElementById('inv-bulk-total-count').textContent = '0';
       document.getElementById('inv-bulk-total-amount').textContent = '₹0';
       document.getElementById('inv-bulk-paid-count').textContent = '0';
@@ -516,7 +593,7 @@ const InvestmentsModule = (() => {
       ? dueDates.filter(d => d <= paidUntil).length
       : 0;
     const unpaidCount = Math.max(0, dueDates.length - paidCount);
-    const totalAmount = dueDates.length * amount;
+    const totalAmount = dueDates.length * perDue;
 
     document.getElementById('inv-bulk-total-count').textContent = String(dueDates.length);
     document.getElementById('inv-bulk-total-amount').textContent = Helpers.formatINR(Math.round(totalAmount));
@@ -527,21 +604,23 @@ const InvestmentsModule = (() => {
   function applyBulkUpdatePlans() {
     const isCreateNew = document.getElementById('inv-bulk-create-new')?.checked || false;
     const selectedId = document.querySelector('.inv-bulk-check:checked')?.dataset?.itemId || '';
+    const items = getInvestments();
+    const effectiveSelectedId = selectedId || (!isCreateNew && items.length === 1 ? items[0].id : '');
 
-    if (!isCreateNew && !selectedId) {
+    if (!isCreateNew && !effectiveSelectedId) {
       Helpers.toast('Select one existing investment or choose create new.', 'warning');
       return;
     }
 
     const category = document.getElementById('inv-bulk-category')?.value || 'other';
     const frequency = document.getElementById('inv-bulk-frequency')?.value || 'yearly';
-    const amount = parseInvestmentMoney(document.getElementById('inv-bulk-amount')?.value || '0');
+    const annualPremium = parseInvestmentMoney(document.getElementById('inv-bulk-amount')?.value || '0');
     const startDate = document.getElementById('inv-bulk-start-date')?.value || '';
     const endDate = document.getElementById('inv-bulk-end-date')?.value || '';
     const paidUntil = document.getElementById('inv-bulk-paid-until')?.value || '';
 
-    if (amount <= 0) {
-      Helpers.toast('Enter valid investment amount.', 'warning');
+    if (annualPremium <= 0) {
+      Helpers.toast('Enter valid annual premium.', 'warning');
       return;
     }
     if (!Helpers.isValidISODate(startDate) || !Helpers.isValidISODate(endDate) || startDate > endDate) {
@@ -559,12 +638,14 @@ const InvestmentsModule = (() => {
       return;
     }
 
+    const perDuePremium = getPremiumPerDue(annualPremium, frequency);
+
     const paidSet = new Set((paidUntil && Helpers.isValidISODate(paidUntil)) ? dueDates.filter(d => d <= paidUntil) : []);
     const paidCount = paidSet.size;
     const unpaidCount = Math.max(0, dueDates.length - paidCount);
     const nextDue = dueDates.find(d => !paidSet.has(d)) || bumpByFrequency(dueDates[dueDates.length - 1], frequency);
 
-    let items = getInvestments();
+    let nextItems = items;
     if (isCreateNew) {
       const name = (document.getElementById('inv-bulk-create-name')?.value || '').trim();
       const provider = (document.getElementById('inv-bulk-create-provider')?.value || '').trim();
@@ -575,15 +656,15 @@ const InvestmentsModule = (() => {
 
       const paymentHistory = dueDates
         .filter(d => paidSet.has(d))
-        .map(dueDate => ({ id: Helpers.uid(), dueDate, amount, paidAt: paidUntil || dueDate, status: 'paid' }));
+        .map(dueDate => ({ id: Helpers.uid(), dueDate, amount: perDuePremium, paidAt: paidUntil || dueDate, status: 'paid' }));
 
-      items.unshift({
+      nextItems.unshift({
         id: Helpers.uid(),
         category,
         name,
         provider,
         value: 0,
-        annualPremium: amount,
+        annualPremium,
         nextDue,
         frequency,
         startDate,
@@ -596,17 +677,17 @@ const InvestmentsModule = (() => {
       });
     }
 
-    if (selectedId) {
-      items = items.map(item => {
-        if (item.id !== selectedId) return item;
+    if (effectiveSelectedId) {
+      nextItems = nextItems.map(item => {
+        if (item.id !== effectiveSelectedId) return item;
         const paymentHistory = dueDates
           .filter(d => paidSet.has(d))
-          .map(dueDate => ({ id: Helpers.uid(), dueDate, amount, paidAt: paidUntil || dueDate, status: 'paid' }));
+          .map(dueDate => ({ id: Helpers.uid(), dueDate, amount: perDuePremium, paidAt: paidUntil || dueDate, status: 'paid' }));
         return {
           ...item,
           category,
           frequency,
-          annualPremium: amount,
+          annualPremium,
           startDate,
           maturityDate: endDate,
           nextDue,
@@ -616,7 +697,7 @@ const InvestmentsModule = (() => {
       });
     }
 
-    saveInvestments(items);
+    saveInvestments(nextItems);
     renderSummary();
     renderCards(getActiveFilter());
     closeBulkUpdateModal();
@@ -663,10 +744,10 @@ const InvestmentsModule = (() => {
     const category = document.getElementById('inv-category')?.value || 'other';
     const name = (document.getElementById('inv-name')?.value || '').trim();
     const provider = (document.getElementById('inv-provider')?.value || '').trim();
-    const value = Math.max(0, parseFloat(document.getElementById('inv-value')?.value || '0') || 0);
-    const annualPremium = Math.max(0, parseFloat(document.getElementById('inv-annual-premium')?.value || '0') || 0);
-    const nextDue = document.getElementById('inv-next-due')?.value || '';
     const frequency = document.getElementById('inv-frequency')?.value || 'yearly';
+    const premiumPerDue = Math.max(0, parseFloat(document.getElementById('inv-premium-per-due')?.value || '0') || 0);
+    const annualPremium = getAnnualPremiumFromPerDue(premiumPerDue, frequency);
+    let nextDue = '';
     const startDate = document.getElementById('inv-start-date')?.value || '';
     const maturityDate = document.getElementById('inv-maturity-date')?.value || '';
     const notes = (document.getElementById('inv-notes')?.value || '').trim();
@@ -678,10 +759,6 @@ const InvestmentsModule = (() => {
       return;
     }
 
-    if (nextDue && !Helpers.isValidISODate(nextDue)) {
-      Helpers.toast('Next due date is invalid. Year must be 4 digits.', 'error');
-      return;
-    }
     if (startDate && !Helpers.isValidISODate(startDate)) {
       Helpers.toast('Start date is invalid. Year must be 4 digits.', 'error');
       return;
@@ -691,8 +768,23 @@ const InvestmentsModule = (() => {
       return;
     }
 
-    if (nextDue && !frequency) {
+    if (!frequency) {
       Helpers.toast('Please choose a premium frequency.', 'error');
+      return;
+    }
+
+    if (!startDate || !maturityDate) {
+      Helpers.toast('Start and maturity dates are required to generate the full premium plan.', 'error');
+      return;
+    }
+
+    if (startDate > maturityDate) {
+      Helpers.toast('Start date must be before or equal to maturity date.', 'error');
+      return;
+    }
+
+    if (premiumPerDue <= 0) {
+      Helpers.toast('Enter premium amount per due to generate the plan.', 'error');
       return;
     }
 
@@ -703,32 +795,70 @@ const InvestmentsModule = (() => {
     const uploadedDocs = await readFilesAsDataUrls(docFiles, availableSlots);
     const documents = pendingUploadDocs.concat(uploadedDocs).slice(0, MAX_DOC_COUNT);
 
+    const dueDates = buildDueDatesForRange(startDate, maturityDate, frequency);
+    if (!dueDates.length) {
+      Helpers.toast('No due schedule generated. Check frequency and dates.', 'warning');
+      return;
+    }
+
     let items = getInvestments();
     if (editId) {
-      items = items.map(item => item.id === editId ? {
-        ...item,
-        category,
-        name,
-        provider,
-        value,
-        annualPremium,
-        nextDue,
-        frequency,
-        startDate,
-        maturityDate,
-        documents,
-        lastPremiumPaidAt: item.lastPremiumPaidAt || '',
-        notes,
-        paymentHistory: Array.isArray(item.paymentHistory) ? item.paymentHistory : [],
-      } : item);
+      items = items.map(item => {
+        if (item.id !== editId) return item;
+        const previousHistory = Array.isArray(item.paymentHistory) ? item.paymentHistory : [];
+        const paidByDueDate = new Map();
+        previousHistory.forEach(entry => {
+          const dueDate = String(entry?.dueDate || '');
+          const paidAt = String(entry?.paidAt || '');
+          if (!Helpers.isValidISODate(dueDate) || !Helpers.isValidISODate(paidAt)) return;
+          paidByDueDate.set(dueDate, {
+            id: entry?.id || Helpers.uid(),
+            dueDate,
+            amount: premiumPerDue,
+            paidAt,
+            status: 'paid',
+          });
+        });
+
+        const paymentHistory = dueDates
+          .filter(dueDate => paidByDueDate.has(dueDate))
+          .map(dueDate => paidByDueDate.get(dueDate))
+          .sort((a, b) => String(b.dueDate || '').localeCompare(String(a.dueDate || '')));
+
+        const paidSet = new Set(paymentHistory.map(entry => String(entry?.dueDate || '')));
+        nextDue = dueDates.find(d => !paidSet.has(d)) || bumpByFrequency(dueDates[dueDates.length - 1], frequency);
+        const latestPaidAt = paymentHistory
+          .map(entry => String(entry?.paidAt || ''))
+          .filter(date => Helpers.isValidISODate(date))
+          .sort((a, b) => a.localeCompare(b))
+          .pop() || '';
+
+        return {
+          ...item,
+          category,
+          name,
+          provider,
+          value: item.value || 0,
+          annualPremium,
+          nextDue,
+          frequency,
+          startDate,
+          maturityDate,
+          documents,
+          lastPremiumPaidAt: latestPaidAt,
+          notes,
+          paymentHistory,
+        };
+      });
       Helpers.toast('Investment updated.', 'success');
     } else {
+      nextDue = dueDates[0] || startDate;
       items.unshift({
         id: Helpers.uid(),
         category,
         name,
         provider,
-        value,
+        value: 0,
         annualPremium,
         nextDue,
         frequency,
@@ -747,111 +877,35 @@ const InvestmentsModule = (() => {
     closeModal();
     renderSummary();
     renderCards(getActiveFilter());
-    if (!editId && annualPremium > 0 && typeof ExpensesModule !== 'undefined' && typeof ExpensesModule.logAutoExpense === 'function') {
+    if (!editId && premiumPerDue > 0 && typeof ExpensesModule !== 'undefined' && typeof ExpensesModule.logAutoExpense === 'function') {
       const expenseDate = nextDue && Helpers.isValidISODate(nextDue) ? nextDue : Helpers.todayISO();
-      ExpensesModule.logAutoExpense(`${name} – Premium`, annualPremium, 'investment', expenseDate);
+      ExpensesModule.logAutoExpense(`${name} – Premium`, premiumPerDue, 'investment', expenseDate);
     }
-  }
-
-  function applyBulkHistoryFromModal() {
-    const editId = document.getElementById('inv-save-btn')?.dataset.editId || '';
-    if (!editId) {
-      Helpers.toast('Bulk update is available only while editing an existing investment.', 'warning');
-      return;
-    }
-
-    const start = String(document.getElementById('inv-history-bulk-start')?.value || '').trim();
-    const end = String(document.getElementById('inv-history-bulk-end')?.value || '').trim();
-    const paidAt = String(document.getElementById('inv-history-bulk-paid-at')?.value || '').trim();
-    const amount = Math.round((Number(document.getElementById('inv-history-bulk-amount')?.value || 0) || 0) * 100) / 100;
-    const mode = String(document.getElementById('inv-history-bulk-mode')?.value || 'upsert').trim();
-    const frequency = String(document.getElementById('inv-frequency')?.value || 'yearly').trim();
-
-    if (!Helpers.isValidISODate(start) || !Helpers.isValidISODate(end) || !Helpers.isValidISODate(paidAt)) {
-      Helpers.toast('Enter valid start, end, and paid dates.', 'error');
-      return;
-    }
-    if (start > end) {
-      Helpers.toast('From due date must be before or equal to To due date.', 'error');
-      return;
-    }
-    if (amount <= 0) {
-      Helpers.toast('Paid amount must be greater than 0.', 'error');
-      return;
-    }
-
-    const dueDates = buildDueDatesForRange(start, end, frequency);
-    if (!dueDates.length) {
-      Helpers.toast('No due dates found for the selected range and frequency.', 'warning');
-      return;
-    }
-
-    let updatedCount = 0;
-    const dueSet = new Set(dueDates);
-
-    const updatedItems = getInvestments().map(item => {
-      if (item.id !== editId) return item;
-
-      const currentHistory = Array.isArray(item.paymentHistory) ? item.paymentHistory : [];
-      const baseHistory = mode === 'replace'
-        ? currentHistory.filter(entry => !dueSet.has(String(entry?.dueDate || '')))
-        : [...currentHistory];
-
-      const byDue = new Map();
-      baseHistory.forEach(entry => {
-        byDue.set(String(entry?.dueDate || ''), {
-          ...entry,
-          id: entry?.id || Helpers.uid(),
-          status: 'paid',
-        });
-      });
-
-      dueDates.forEach(dueDate => {
-        const existing = byDue.get(dueDate);
-        byDue.set(dueDate, {
-          ...(existing || {}),
-          id: existing?.id || Helpers.uid(),
-          dueDate,
-          paidAt,
-          amount,
-          status: 'paid',
-        });
-        updatedCount += 1;
-      });
-
-      let nextDue = item.nextDue;
-      if (Helpers.isValidISODate(nextDue || '')) {
-        let guard = 0;
-        while (dueSet.has(nextDue) && guard < 120) {
-          nextDue = bumpByFrequency(nextDue, frequency);
-          guard += 1;
-        }
-      } else {
-        const lastDue = dueDates[dueDates.length - 1];
-        nextDue = bumpByFrequency(lastDue, frequency);
-      }
-
-      return {
-        ...item,
-        nextDue,
-        lastPremiumPaidAt: paidAt,
-        paymentHistory: Array.from(byDue.values()).sort((a, b) => String(b.dueDate || '').localeCompare(String(a.dueDate || ''))),
-      };
-    });
-
-    saveInvestments(updatedItems);
-    Helpers.toast(`Bulk history update applied for ${updatedCount} due entries.`, 'success');
-    renderSummary();
-    renderCards(getActiveFilter());
-    const refreshed = getInvestments().find(x => x.id === editId);
-    if (refreshed) openModal(refreshed);
   }
 
   function buildDueDatesForRange(startDate, endDate, frequency) {
     const rows = [];
     let cursor = startDate;
     let guard = 0;
-    while (Helpers.isValidISODate(cursor) && cursor <= endDate && guard < 180) {
+
+    const [startY, startM] = String(startDate || '').split('-').map(Number);
+    const [endY, endM] = String(endDate || '').split('-').map(Number);
+    const monthSpan = Number.isFinite(startY) && Number.isFinite(startM) && Number.isFinite(endY) && Number.isFinite(endM)
+      ? Math.max(0, ((endY - startY) * 12) + (endM - startM))
+      : 0;
+    const f = String(frequency || '').toLowerCase();
+    const stepMonths = f === 'monthly'
+      ? 1
+      : f === 'quarterly'
+        ? 3
+        : f === 'half-yearly'
+          ? 6
+          : 12;
+    // Dynamic safety cap: enough for long LIC plans, bounded to avoid runaway loops.
+    const estimatedRows = Math.floor(monthSpan / stepMonths) + 6;
+    const maxRows = Math.min(1500, Math.max(24, estimatedRows));
+
+    while (Helpers.isValidISODate(cursor) && cursor <= endDate && guard < maxRows) {
       rows.push(cursor);
       cursor = bumpByFrequency(cursor, frequency || 'yearly');
       guard += 1;
@@ -985,6 +1039,13 @@ const InvestmentsModule = (() => {
 
     const items = getInvestments();
     const total = items.reduce((sum, item) => sum + (item.value || 0), 0);
+    const totalAnnualPremium = items.reduce((sum, item) => sum + Math.max(0, Number(item.annualPremium) || 0), 0);
+    const currentMonthPrefix = Helpers.todayISO().slice(0, 7);
+    const totalDueThisMonth = items.reduce((sum, item) => {
+      if (!Helpers.isValidISODate(item.nextDue || '')) return sum;
+      if (!String(item.nextDue).startsWith(currentMonthPrefix)) return sum;
+      return sum + getPremiumPerDue(item.annualPremium, item.frequency);
+    }, 0);
     const lic = items.filter(item => item.category === 'lic');
     const term = items.filter(item => item.category === 'term-life');
     const other = items.filter(item => item.category === 'other');
@@ -999,6 +1060,16 @@ const InvestmentsModule = (() => {
         <span class="stat-icon">🛡</span>
         <div class="stat-label">LIC Plans</div>
         <div class="stat-value">${lic.length}</div>
+      </div>
+      <div class="stat-card success">
+        <span class="stat-icon">📅</span>
+        <div class="stat-label">Total Annual Premium</div>
+        <div class="stat-value">${Helpers.formatINR(Math.round(totalAnnualPremium))}</div>
+      </div>
+      <div class="stat-card danger">
+        <span class="stat-icon">⏰</span>
+        <div class="stat-label">Amount Due This Month</div>
+        <div class="stat-value">${Helpers.formatINR(Math.round(totalDueThisMonth))}</div>
       </div>
       <div class="stat-card success">
         <span class="stat-icon">❤</span>
@@ -1030,6 +1101,9 @@ const InvestmentsModule = (() => {
       const nextDueText = item.nextDue ? Helpers.formatDate(item.nextDue) : '-';
       const startDateText = item.startDate ? Helpers.formatDate(item.startDate) : '-';
       const maturityText = item.maturityDate ? Helpers.formatDate(item.maturityDate) : '-';
+      const annualPremium = Math.max(0, Number(item.annualPremium) || 0);
+      const premiumPerDue = getPremiumPerDue(annualPremium, item.frequency);
+      const dueAmount = Helpers.isValidISODate(item.nextDue || '') ? premiumPerDue : 0;
       const dueStatus = getDueStatus(item.nextDue);
 
       const dueBadge = dueStatus === 'overdue'
@@ -1041,7 +1115,7 @@ const InvestmentsModule = (() => {
             : '<span class="inv-status-badge">No Due Date</span>';
 
       const catMeta = item.category === 'lic'
-        ? { label: 'LIC', cls: 'inv-cat-lic', icon: '🛡', accent: '#3b82f6' }
+        ? { label: '🛡 LIC', cls: 'inv-cat-lic', icon: '🛡', accent: '#3b82f6' }
         : item.category === 'term-life'
           ? { label: 'Term Life', cls: 'inv-cat-term', icon: '❤', accent: '#10b981' }
           : { label: 'Other', cls: 'inv-cat-other', icon: '💼', accent: '#f59e0b' };
@@ -1068,14 +1142,20 @@ const InvestmentsModule = (() => {
             <div class="inv-tile-val-divider"></div>
             <div class="inv-tile-val-block">
               <div class="inv-tile-val-label">Annual Premium</div>
-              <div class="inv-tile-val-amount inv-tile-val-premium">${Helpers.formatINR(Math.round(item.annualPremium || 0))}</div>
+              <div class="inv-tile-val-amount inv-tile-val-premium">${Helpers.formatINR(Math.round(annualPremium))}</div>
+            </div>
+            <div class="inv-tile-val-divider"></div>
+            <div class="inv-tile-val-block">
+              <div class="inv-tile-val-label">Per Due Premium</div>
+              <div class="inv-tile-val-amount inv-tile-val-premium">${Helpers.formatINR(Math.round(premiumPerDue))}</div>
             </div>
           </div>
 
           <div class="inv-card-collapsible ${isCollapsed ? 'is-collapsed' : ''}" data-collapse-id="${item.id}">
             <div class="inv-tile-meta">
               <div class="inv-tile-meta-row"><span class="inv-tile-meta-key">Next Due</span><span class="inv-tile-meta-val">${nextDueText}</span></div>
-              <div class="inv-tile-meta-row"><span class="inv-tile-meta-key">Frequency</span><span class="inv-tile-meta-val" style="text-transform:capitalize;">${escapeHtml(item.frequency || 'yearly')}</span></div>
+              <div class="inv-tile-meta-row"><span class="inv-tile-meta-key">Frequency</span><span class="inv-tile-meta-val">${escapeHtml(getFrequencyLabel(item.frequency))}</span></div>
+              <div class="inv-tile-meta-row"><span class="inv-tile-meta-key">Next Due Amount</span><span class="inv-tile-meta-val">${Helpers.formatINR(Math.round(dueAmount))}</span></div>
               <div class="inv-tile-meta-row"><span class="inv-tile-meta-key">Start</span><span class="inv-tile-meta-val">${startDateText}</span></div>
               <div class="inv-tile-meta-row"><span class="inv-tile-meta-key">Maturity</span><span class="inv-tile-meta-val">${maturityText}</span></div>
             </div>
@@ -1150,7 +1230,7 @@ const InvestmentsModule = (() => {
     const items = getInvestments().map(item => {
       if (item.id !== id) return item;
       if (!item.nextDue || !Helpers.isValidISODate(item.nextDue)) return item;
-      paidPremium = item.annualPremium || 0;
+      paidPremium = getPremiumPerDue(item.annualPremium, item.frequency);
       paidLabel = `${item.name || 'Investment'} – Premium`;
       paidDate = paidAt;
       const nextDue = bumpByFrequency(item.nextDue, item.frequency || 'yearly');
@@ -1194,12 +1274,15 @@ const InvestmentsModule = (() => {
     titleEl.textContent = `${item.name || 'Investment'} - Premium History`;
     activeHistoryModalId = item.id;
 
+    const paidSectionCollapsed = !!historySectionCollapsedState.get(`${item.id}:paid`);
+    const unpaidSectionCollapsed = !!historySectionCollapsedState.get(`${item.id}:unpaid`);
+
     bodyEl.innerHTML = `
       ${renderHistoryUndoBanner(item.id)}
 
-      <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
-        <button class="btn btn-outline btn-sm" onclick="InvestmentsModule._openBulkEdit('${item.id}')">Open Edit for Bulk Update</button>
-      </div>
+      ${renderHistoryPlanEditor(item)}
+
+      ${renderHistoryBulkEditor(item)}
 
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
         <span class="badge badge-success">Paid: ${paidHistory.length}</span>
@@ -1207,17 +1290,132 @@ const InvestmentsModule = (() => {
       </div>
 
       <div style="margin-bottom:14px;">
-        <div class="card-title" style="margin-bottom:8px;">Paid History</div>
-        ${renderHistoryTable('paid', paidHistory, item.id)}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <div class="card-title" style="margin:0;">Paid History</div>
+          <button class="btn btn-outline btn-sm" onclick="InvestmentsModule._toggleHistorySection('${item.id}','paid')">${paidSectionCollapsed ? 'Show' : 'Hide'}</button>
+        </div>
+        ${paidSectionCollapsed
+          ? '<div style="font-size:12px;color:var(--clr-text-muted);padding:10px;border:1px dashed var(--clr-border);border-radius:10px;">Paid history is collapsed.</div>'
+          : renderHistoryTable('paid', paidHistory, item.id)}
       </div>
 
       <div>
-        <div class="card-title" style="margin-bottom:8px;">Unpaid History</div>
-        ${renderHistoryTable('unpaid', unpaidHistory, item.id)}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <div class="card-title" style="margin:0;">Unpaid History</div>
+          <button class="btn btn-outline btn-sm" onclick="InvestmentsModule._toggleHistorySection('${item.id}','unpaid')">${unpaidSectionCollapsed ? 'Show' : 'Hide'}</button>
+        </div>
+        ${unpaidSectionCollapsed
+          ? '<div style="font-size:12px;color:var(--clr-text-muted);padding:10px;border:1px dashed var(--clr-border);border-radius:10px;">Unpaid history is collapsed.</div>'
+          : renderHistoryTable('unpaid', unpaidHistory, item.id)}
       </div>
     `;
 
+    const normalizedNextDue = normalizeDateInput(item.nextDue || '');
+    const normalizedStart = normalizeDateInput(item.startDate || '');
+    const normalizedMaturity = normalizeDateInput(item.maturityDate || '');
+    const defaultDue = normalizedNextDue || Helpers.todayISO();
+    const perDue = getPremiumPerDue(item.annualPremium, item.frequency);
+    const planFreqEl = document.getElementById('inv-manage-plan-frequency');
+    const planStartEl = document.getElementById('inv-manage-plan-start');
+    const planEndEl = document.getElementById('inv-manage-plan-end');
+    const planPerDueEl = document.getElementById('inv-manage-plan-per-due');
+    if (planFreqEl) planFreqEl.value = item.frequency || 'yearly';
+    if (planStartEl) planStartEl.value = normalizedStart || defaultDue;
+    if (planEndEl) planEndEl.value = normalizedMaturity || defaultDue;
+    if (planPerDueEl) planPerDueEl.value = perDue > 0 ? String(Math.round(perDue)) : '';
+    const startEl = document.getElementById('inv-manage-bulk-start');
+    const endEl = document.getElementById('inv-manage-bulk-end');
+    const paidAtEl = document.getElementById('inv-manage-bulk-paid-at');
+    const amountEl = document.getElementById('inv-manage-bulk-amount');
+    const modeEl = document.getElementById('inv-manage-bulk-mode');
+    if (startEl) startEl.value = defaultDue;
+    if (endEl) endEl.value = defaultDue;
+    if (paidAtEl) paidAtEl.value = Helpers.todayISO();
+    if (amountEl) amountEl.value = perDue > 0 ? String(Math.round(perDue)) : '';
+    if (modeEl) modeEl.value = 'upsert';
+    Helpers.enforceDateInput('inv-manage-plan-start');
+    Helpers.enforceDateInput('inv-manage-plan-end');
+    Helpers.enforceDateInput('inv-manage-bulk-start');
+    Helpers.enforceDateInput('inv-manage-bulk-end');
+    Helpers.enforceDateInput('inv-manage-bulk-paid-at');
+
     modalEl.style.display = 'flex';
+  }
+
+  function renderHistoryPlanEditor(item) {
+    return `
+      <div style="margin-bottom:12px;padding:12px;border:1px solid var(--clr-border);border-radius:10px;background:var(--clr-surface-alt);">
+        <div class="card-title" style="font-size:14px;margin-bottom:8px;">Generate / Update Plan</div>
+        <div style="font-size:12px;color:var(--clr-text-muted);margin-bottom:10px;">Generate full premium schedule using Frequency + Start Date + Maturity Date.</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="inv-manage-plan-frequency">Frequency</label>
+            <select id="inv-manage-plan-frequency" class="form-control">
+              <option value="monthly">Monthly</option>
+              <option value="quarterly">Quarterly</option>
+              <option value="half-yearly">Half-Yearly</option>
+              <option value="yearly">Yearly</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-manage-plan-per-due">Premium Amount Per Due</label>
+            <input id="inv-manage-plan-per-due" type="number" class="form-control" min="1" step="1" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="inv-manage-plan-start">Start Date</label>
+            <input id="inv-manage-plan-start" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-manage-plan-end">Maturity Date</label>
+            <input id="inv-manage-plan-end" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button class="btn btn-primary btn-sm" onclick="InvestmentsModule._applyHistoryPlan('${item.id}')">Generate / Update Plan</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderHistoryBulkEditor(item) {
+    return `
+      <div style="margin-bottom:12px;padding:12px;border:1px solid var(--clr-border);border-radius:10px;background:var(--clr-surface-alt);">
+        <div class="card-title" style="font-size:14px;margin-bottom:8px;">Bulk Update / Edit (Manage)</div>
+        <div style="font-size:12px;color:var(--clr-text-muted);margin-bottom:10px;">Update paid history in a due-date range using current plan frequency (${escapeHtml(getFrequencyLabel(item.frequency))}).</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="inv-manage-bulk-start">From Due Date</label>
+            <input id="inv-manage-bulk-start" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-manage-bulk-end">To Due Date</label>
+            <input id="inv-manage-bulk-end" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="inv-manage-bulk-paid-at">Paid On Date</label>
+            <input id="inv-manage-bulk-paid-at" type="date" class="form-control" min="1000-01-01" max="9999-12-31" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inv-manage-bulk-amount">Paid Amount</label>
+            <input id="inv-manage-bulk-amount" type="number" class="form-control" min="1" step="1" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="inv-manage-bulk-mode">Operation</label>
+          <select id="inv-manage-bulk-mode" class="form-control">
+            <option value="upsert" selected>Add/Update paid entries in range</option>
+            <option value="replace">Replace paid entries in range</option>
+          </select>
+        </div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button class="btn btn-outline btn-sm" onclick="InvestmentsModule._applyHistoryBulk('${item.id}')">Apply Bulk Update</button>
+        </div>
+      </div>
+    `;
   }
 
   function renderHistoryUndoBanner(investmentId) {
@@ -1388,12 +1586,28 @@ const InvestmentsModule = (() => {
     const result = [];
     if (!item?.nextDue || !Helpers.isValidISODate(item.nextDue)) return result;
 
-    const amount = Math.max(0, Number(item.annualPremium) || 0);
+    const amount = getPremiumPerDue(item.annualPremium, item.frequency);
     if (amount <= 0) return result;
 
     let cursor = item.nextDue;
-    const maxRows = 24;
     const maturity = Helpers.isValidISODate(item.maturityDate || '') ? item.maturityDate : '';
+    let maxRows = 36;
+    if (maturity) {
+      const [startY, startM] = String(cursor).split('-').map(Number);
+      const [endY, endM] = String(maturity).split('-').map(Number);
+      const monthSpan = Number.isFinite(startY) && Number.isFinite(startM) && Number.isFinite(endY) && Number.isFinite(endM)
+        ? Math.max(0, ((endY - startY) * 12) + (endM - startM))
+        : 0;
+      const f = String(item.frequency || 'yearly').toLowerCase();
+      const stepMonths = f === 'monthly'
+        ? 1
+        : f === 'quarterly'
+          ? 3
+          : f === 'half-yearly'
+            ? 6
+            : 12;
+      maxRows = Math.min(1500, Math.max(24, Math.floor(monthSpan / stepMonths) + 6));
+    }
 
     for (let i = 0; i < maxRows; i += 1) {
       if (!Helpers.isValidISODate(cursor)) break;
@@ -1405,10 +1619,23 @@ const InvestmentsModule = (() => {
     return result;
   }
 
+  function toggleHistorySection(investmentId, kind) {
+    const stateKey = `${investmentId || 'unknown'}:${kind}`;
+    const isCollapsed = !!historySectionCollapsedState.get(stateKey);
+    historySectionCollapsedState.set(stateKey, !isCollapsed);
+    if (investmentId) openHistoryModal(investmentId);
+  }
+
   function renderHistoryTable(kind, rows, investmentId = '') {
     if (!rows.length) {
       return `<div style="font-size:12px;color:var(--clr-text-muted);padding:10px;border:1px dashed var(--clr-border);border-radius:10px;">No ${kind} records.</div>`;
     }
+
+    const stateKey = `${investmentId || 'unknown'}:${kind}`;
+    const expanded = !!historyExpandedState.get(stateKey);
+    const shouldCollapse = rows.length > HISTORY_COLLAPSE_LIMIT;
+    const visibleRows = shouldCollapse && !expanded ? rows.slice(0, HISTORY_COLLAPSE_LIMIT) : rows;
+    const hiddenCount = shouldCollapse ? rows.length - visibleRows.length : 0;
 
     return `
       <div class="table-wrapper" style="max-height:260px;overflow-y:auto;">
@@ -1423,7 +1650,7 @@ const InvestmentsModule = (() => {
             </tr>
           </thead>
           <tbody>
-            ${rows.map(row => `
+            ${visibleRows.map(row => `
               <tr>
                 <td>${Helpers.formatDate(row.dueDate)}</td>
                 <td><strong>${Helpers.formatINR(Math.round(row.amount || 0))}</strong></td>
@@ -1445,7 +1672,22 @@ const InvestmentsModule = (() => {
           </tbody>
         </table>
       </div>
+      ${shouldCollapse ? `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;">
+          <span style="font-size:12px;color:var(--clr-text-muted);">${expanded ? 'Showing all rows' : `Showing first ${HISTORY_COLLAPSE_LIMIT} rows`}${hiddenCount > 0 ? `, ${hiddenCount} more` : ''}</span>
+          <button class="btn btn-outline btn-sm" onclick="InvestmentsModule._toggleHistoryRows('${investmentId}','${kind}')">${expanded ? 'Show Less' : 'Show More'}</button>
+        </div>
+      ` : ''}
     `;
+  }
+
+  function toggleHistoryRows(investmentId, kind) {
+    const stateKey = `${investmentId || 'unknown'}:${kind}`;
+    const expanded = !!historyExpandedState.get(stateKey);
+    historyExpandedState.set(stateKey, !expanded);
+    if (investmentId) {
+      openHistoryModal(investmentId);
+    }
   }
 
   function markFromHistory(id, dueDate) {
@@ -1484,7 +1726,7 @@ const InvestmentsModule = (() => {
       }));
 
       const existingIndex = history.findIndex(entry => String(entry?.dueDate || '') === dueDate);
-      const defaultAmount = Math.max(0, Number(record.annualPremium) || 0);
+      const defaultAmount = getPremiumPerDue(record.annualPremium, record.frequency);
 
       if (shouldMarkPaid) {
         if (existingIndex < 0) {
@@ -1561,21 +1803,185 @@ const InvestmentsModule = (() => {
     openHistoryModal(id);
   }
 
-  function openBulkEdit(id) {
-    closeHistoryModal();
-    const item = getInvestments().find(x => x.id === id);
-    if (!item) {
+  function applyHistoryBulkFromManage(id) {
+    const previousItem = getInvestments().find(x => x.id === id);
+    if (!previousItem) {
       Helpers.toast('Investment record not found.', 'error');
       return;
     }
-    openModal(item);
-    const bulkWrapEl = document.getElementById('inv-bulk-history-wrap');
-    const bulkToggleBtn = document.getElementById('inv-bulk-toggle-btn');
-    if (bulkWrapEl && bulkWrapEl.style.display === 'none') {
-      bulkWrapEl.style.display = 'block';
-      if (bulkToggleBtn) bulkToggleBtn.textContent = 'Hide Bulk History Tools';
+
+    const start = String(document.getElementById('inv-manage-bulk-start')?.value || '').trim();
+    const end = String(document.getElementById('inv-manage-bulk-end')?.value || '').trim();
+    const paidAt = String(document.getElementById('inv-manage-bulk-paid-at')?.value || '').trim();
+    const amount = Math.round((Number(document.getElementById('inv-manage-bulk-amount')?.value || 0) || 0) * 100) / 100;
+    const mode = String(document.getElementById('inv-manage-bulk-mode')?.value || 'upsert').trim();
+    const frequency = String(previousItem.frequency || 'yearly').trim();
+
+    if (!Helpers.isValidISODate(start) || !Helpers.isValidISODate(end) || !Helpers.isValidISODate(paidAt)) {
+      Helpers.toast('Enter valid start, end, and paid dates.', 'error');
+      return;
     }
-    document.getElementById('inv-bulk-history-wrap')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (start > end) {
+      Helpers.toast('From due date must be before or equal to To due date.', 'error');
+      return;
+    }
+    if (amount <= 0) {
+      Helpers.toast('Paid amount must be greater than 0.', 'error');
+      return;
+    }
+
+    const dueDates = buildDueDatesForRange(start, end, frequency);
+    if (!dueDates.length) {
+      Helpers.toast('No due dates found for the selected range and frequency.', 'warning');
+      return;
+    }
+
+    let updatedCount = 0;
+    const dueSet = new Set(dueDates);
+
+    const updatedItems = getInvestments().map(item => {
+      if (item.id !== id) return item;
+
+      const currentHistory = Array.isArray(item.paymentHistory) ? item.paymentHistory : [];
+      const baseHistory = mode === 'replace'
+        ? currentHistory.filter(entry => !dueSet.has(String(entry?.dueDate || '')))
+        : [...currentHistory];
+
+      const byDue = new Map();
+      baseHistory.forEach(entry => {
+        byDue.set(String(entry?.dueDate || ''), {
+          ...entry,
+          id: entry?.id || Helpers.uid(),
+          status: 'paid',
+        });
+      });
+
+      dueDates.forEach(dueDate => {
+        const existing = byDue.get(dueDate);
+        byDue.set(dueDate, {
+          ...(existing || {}),
+          id: existing?.id || Helpers.uid(),
+          dueDate,
+          paidAt,
+          amount,
+          status: 'paid',
+        });
+        updatedCount += 1;
+      });
+
+      let nextDue = item.nextDue;
+      if (Helpers.isValidISODate(nextDue || '')) {
+        let guard = 0;
+        while (dueSet.has(nextDue) && guard < 120) {
+          nextDue = bumpByFrequency(nextDue, frequency);
+          guard += 1;
+        }
+      } else {
+        const lastDue = dueDates[dueDates.length - 1];
+        nextDue = bumpByFrequency(lastDue, frequency);
+      }
+
+      return {
+        ...item,
+        nextDue,
+        lastPremiumPaidAt: paidAt,
+        paymentHistory: Array.from(byDue.values()).sort((a, b) => String(b.dueDate || '').localeCompare(String(a.dueDate || ''))),
+      };
+    });
+
+    saveInvestments(updatedItems);
+    setHistoryUndoState(id, previousItem, `Bulk updated ${updatedCount} entries`);
+    Helpers.toast(`Bulk history update applied for ${updatedCount} due entries.`, 'success');
+    openHistoryModal(id);
+  }
+
+  function applyHistoryPlanFromManage(id) {
+    const previousItem = getInvestments().find(x => x.id === id);
+    if (!previousItem) {
+      Helpers.toast('Investment record not found.', 'error');
+      return;
+    }
+
+    const frequency = String(document.getElementById('inv-manage-plan-frequency')?.value || '').trim();
+    const startDate = normalizeDateInput(document.getElementById('inv-manage-plan-start')?.value || '');
+    const maturityDate = normalizeDateInput(document.getElementById('inv-manage-plan-end')?.value || '');
+    const perDue = Math.round((Number(document.getElementById('inv-manage-plan-per-due')?.value || 0) || 0) * 100) / 100;
+
+    if (!frequency) {
+      Helpers.toast('Please choose frequency.', 'error');
+      return;
+    }
+    if (!Helpers.isValidISODate(startDate) || !Helpers.isValidISODate(maturityDate)) {
+      Helpers.toast('Enter valid start and maturity dates.', 'error');
+      return;
+    }
+    if (startDate > maturityDate) {
+      Helpers.toast('Start date must be before or equal to maturity date.', 'error');
+      return;
+    }
+    if (perDue <= 0) {
+      Helpers.toast('Premium amount per due must be greater than 0.', 'error');
+      return;
+    }
+
+    const dueDates = buildDueDatesForRange(startDate, maturityDate, frequency);
+    if (!dueDates.length) {
+      Helpers.toast('No due schedule generated. Check dates/frequency.', 'warning');
+      return;
+    }
+
+    const annualPremium = getAnnualPremiumFromPerDue(perDue, frequency);
+    const dueSet = new Set(dueDates);
+
+    const updatedItems = getInvestments().map(item => {
+      if (item.id !== id) return item;
+
+      const prevHistory = Array.isArray(item.paymentHistory) ? item.paymentHistory : [];
+      const byDue = new Map();
+      prevHistory.forEach(entry => {
+        const dueDate = String(entry?.dueDate || '');
+        const paidAt = String(entry?.paidAt || '');
+        if (!dueSet.has(dueDate)) return;
+        if (!Helpers.isValidISODate(dueDate) || !Helpers.isValidISODate(paidAt)) return;
+        byDue.set(dueDate, {
+          ...entry,
+          id: entry?.id || Helpers.uid(),
+          dueDate,
+          paidAt,
+          amount: perDue,
+          status: 'paid',
+        });
+      });
+
+      const paymentHistory = dueDates
+        .filter(dueDate => byDue.has(dueDate))
+        .map(dueDate => byDue.get(dueDate))
+        .sort((a, b) => String(b.dueDate || '').localeCompare(String(a.dueDate || '')));
+
+      const paidRows = new Set(paymentHistory.map(entry => String(entry?.dueDate || '')));
+      const nextDue = dueDates.find(d => !paidRows.has(d)) || bumpByFrequency(dueDates[dueDates.length - 1], frequency);
+      const lastPremiumPaidAt = paymentHistory
+        .map(entry => String(entry?.paidAt || ''))
+        .filter(date => Helpers.isValidISODate(date))
+        .sort((a, b) => a.localeCompare(b))
+        .pop() || '';
+
+      return {
+        ...item,
+        frequency,
+        startDate,
+        maturityDate,
+        annualPremium,
+        nextDue,
+        lastPremiumPaidAt,
+        paymentHistory,
+      };
+    });
+
+    saveInvestments(updatedItems);
+    setHistoryUndoState(id, previousItem, 'Plan regenerated');
+    Helpers.toast(`Plan updated with ${dueDates.length} schedule entries.`, 'success');
+    openHistoryModal(id);
   }
 
   function editHistoryEntry(id, entryId) {
@@ -1692,13 +2098,35 @@ const InvestmentsModule = (() => {
   }
 
   function bumpByFrequency(dateStr, frequency) {
-    const d = new Date(dateStr + 'T00:00:00');
+    if (!Helpers.isValidISODate(dateStr || '')) return dateStr;
+
+    const [yearStr, monthStr, dayStr] = String(dateStr).split('-');
+    const year = Number(yearStr);
+    const month = Number(monthStr); // 1..12
+    const day = Number(dayStr);
+
     const f = String(frequency || '').toLowerCase();
-    if (f === 'monthly') d.setMonth(d.getMonth() + 1);
-    else if (f === 'quarterly') d.setMonth(d.getMonth() + 3);
-    else if (f === 'half-yearly') d.setMonth(d.getMonth() + 6);
-    else d.setFullYear(d.getFullYear() + 1);
-    return d.toISOString().split('T')[0];
+    const monthStep = f === 'monthly'
+      ? 1
+      : f === 'quarterly'
+        ? 3
+        : f === 'half-yearly'
+          ? 6
+          : 12;
+
+    const zeroBasedMonth = (month - 1) + monthStep;
+    const targetYear = year + Math.floor(zeroBasedMonth / 12);
+    const targetMonthZeroBased = zeroBasedMonth % 12;
+    const targetMonth = targetMonthZeroBased + 1;
+
+    // Keep same day-of-month where possible; clamp only when month is shorter.
+    const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+    const targetDay = Math.min(day, daysInTargetMonth);
+
+    const y = String(targetYear).padStart(4, '0');
+    const m = String(targetMonth).padStart(2, '0');
+    const d = String(targetDay).padStart(2, '0');
+    return `${y}-${m}-${d}`;
   }
 
   function parseInvestmentMoney(value) {
@@ -1751,12 +2179,15 @@ const InvestmentsModule = (() => {
     _add: openContributionModal,
     _markPremiumPaid: markPremiumPaid,
     _markFromHistory: markFromHistory,
+    _applyHistoryPlan: applyHistoryPlanFromManage,
+    _applyHistoryBulk: applyHistoryBulkFromManage,
     _markHistoryUnpaid: markHistoryUnpaid,
     _undoHistoryAction: undoHistoryAction,
     _keepHistoryAction: keepHistoryAction,
-    _openBulkEdit: openBulkEdit,
     _editHistoryEntry: editHistoryEntry,
     _deleteHistoryEntry: deleteHistoryEntry,
+    _toggleHistoryRows: toggleHistoryRows,
+    _toggleHistorySection: toggleHistorySection,
     _history: openHistoryModal,
     _toggleCollapse: toggleCollapse,
     _removeDoc: removePendingDoc,
