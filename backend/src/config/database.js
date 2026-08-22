@@ -1,26 +1,44 @@
-const { Pool } = require('pg');
+const path = require('path');
 
 // On Vercel use pooler (DATABASE_URL); locally use direct connection (DIRECT_URL) to avoid pooler timeout.
 const connectionString = process.env.VERCEL
   ? (process.env.DATABASE_URL || process.env.DIRECT_URL)
   : (process.env.DIRECT_URL || process.env.DATABASE_URL);
 
-if (!connectionString) {
-  throw new Error('DIRECT_URL or DATABASE_URL environment variable is required');
+// A placeholder value from .env.example counts as "not configured".
+const isPlaceholder = /username:password@host/i.test(connectionString || '');
+const useEmbedded = !process.env.VERCEL && (!connectionString || isPlaceholder);
+
+let pool;
+
+if (useEmbedded) {
+  // No real DATABASE_URL: run an embedded Postgres (PGlite) persisted in backend/data.
+  const { PGlite } = require('@electric-sql/pglite');
+  const dataDir = path.join(__dirname, '../../data/pgdata');
+  const pglite = new PGlite(dataDir);
+  pool = {
+    query: (text, params) => pglite.query(text, params),
+  };
+  console.log('Using embedded local database (PGlite) at', dataDir);
+} else {
+  if (!connectionString) {
+    throw new Error('DIRECT_URL or DATABASE_URL environment variable is required');
+  }
+
+  const { Pool } = require('pg');
+  const isLocalDatabase = /localhost|127\.0\.0\.1/i.test(connectionString);
+  const dbSslConfig = process.env.DB_SSL
+    ? (process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false)
+    : (isLocalDatabase ? false : { rejectUnauthorized: false });
+
+  pool = new Pool({
+    connectionString,
+    ssl: dbSslConfig,
+    connectionTimeoutMillis: process.env.VERCEL ? 20000 : 10000,
+    idleTimeoutMillis: 30000,
+    query_timeout: 20000,
+  });
 }
-
-const isLocalDatabase = /localhost|127\.0\.0\.1/i.test(connectionString);
-const dbSslConfig = process.env.DB_SSL
-  ? (process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false)
-  : (isLocalDatabase ? false : { rejectUnauthorized: false });
-
-const pool = new Pool({
-  connectionString,
-  ssl: dbSslConfig,
-  connectionTimeoutMillis: process.env.VERCEL ? 20000 : 10000,
-  idleTimeoutMillis: 30000,
-  query_timeout: 20000,
-});
 
 async function initDatabase() {
   await pool.query(`

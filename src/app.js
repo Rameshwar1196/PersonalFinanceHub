@@ -25,12 +25,13 @@ const App = (() => {
     investments: { label: 'Investments',   module: InvestmentsModule },
     loans:     { label: 'Personal Loans',  module: LoansModule     },
     bills:     { label: 'Bill Reminders',  module: BillsModule     },
+    learning:  { label: 'Learning',        module: LearningModule  },
     profile:   { label: 'My Profile',      module: ProfileModule   },
     info:      { label: 'Project Info',    module: InfoModule      },
-    architecture: { label: 'Architecture', module: ArchitectureModule },
+    architecture: { label: 'Project Info', module: InfoModule },
     notes: { label: 'Notes', module: NotesModule },
     'recycle-bin': { label: 'Recycle Bin', module: RecycleBinModule },
-    'api-endpoints': { label: 'Architecture', module: ArchitectureModule },
+    'api-endpoints': { label: 'Project Info', module: InfoModule },
   };
 
   let currentModule = 'dashboard';
@@ -38,6 +39,9 @@ const App = (() => {
   let syncStatusListenerAttached = false;
   let moduleButtonGuardAttached = false;
   let backendStatusIntervalId = null;
+  let navHistory = [];
+  let isNavigatingBack = false;
+  let hasLoadedModuleOnce = false;
 
   function init() {
     // Check if user has a reset token
@@ -891,7 +895,12 @@ const App = (() => {
 
   function loadModule(name) {
     if (!MODULE_MAP[name]) return;
+    if (hasLoadedModuleOnce && !isNavigatingBack && name !== currentModule) {
+      navHistory.push(currentModule);
+    }
+    hasLoadedModuleOnce = true;
     currentModule = name;
+    updateBackButton();
 
     // Update nav active state
     document.querySelectorAll('.nav-item').forEach(btn => {
@@ -919,10 +928,26 @@ const App = (() => {
     }
   }
 
+  function updateBackButton() {
+    const backBtn = document.getElementById('back-btn');
+    if (backBtn) backBtn.classList.toggle('hidden', navHistory.length === 0);
+  }
+
+  function goBack() {
+    const prev = navHistory.pop();
+    if (!prev) return;
+    isNavigatingBack = true;
+    loadModule(prev);
+    isNavigatingBack = false;
+    updateBackButton();
+  }
+
   function setupNav() {
     document.querySelectorAll('.nav-item').forEach(btn => {
       btn.addEventListener('click', () => loadModule(btn.dataset.module));
     });
+
+    document.getElementById('back-btn')?.addEventListener('click', goBack);
 
     window.addEventListener('hashchange', () => {
       const route = getRouteFromHash();

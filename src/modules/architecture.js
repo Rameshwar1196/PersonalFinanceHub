@@ -53,8 +53,8 @@ const ArchitectureModule = (() => {
     },
   ];
 
-  function render() {
-    const container = document.getElementById('module-container');
+  function render(targetEl) {
+    const container = targetEl || document.getElementById('module-container');
     container.innerHTML = `
       <div class="section-header">
         <h2 class="section-title">🏗️ Phase-wise Architecture</h2>

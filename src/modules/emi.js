@@ -469,6 +469,20 @@ const EmiModule = (() => {
     calculate();
     applyTopLayoutResponsiveness();
     bindTrackerEvents();
+    const suggestionsHeader = container.querySelector('#emi-smart-suggestions .emi-suggestions-header');
+    if (suggestionsHeader) {
+      Helpers.makeCollapsible(suggestionsHeader, {
+        key: 'emi_suggestions',
+        title: suggestionsHeader.querySelector('.card-title'),
+      });
+    }
+    const trackerHeader = container.querySelector('.emi-tracker-shell > .section-header');
+    if (trackerHeader) {
+      Helpers.makeCollapsible(trackerHeader, {
+        key: 'emi_tracker',
+        title: trackerHeader.querySelector('.section-title'),
+      });
+    }
     const trackerMonthEl = document.getElementById('emi-tracker-month');
     if (trackerMonthEl) trackerMonthEl.value = Helpers.currentMonthStr();
     initNotificationControls();

@@ -100,7 +100,20 @@ PersonalFinanceHub/
           </p>
         </div>
       </div>
+
+      <div class="section-header" id="info-architecture-header" style="margin-top:24px;">
+        <h3 class="section-title">🏗️ Architecture</h3>
+      </div>
+      <div id="info-architecture-body"></div>
     `;
+
+    ArchitectureModule.render(document.getElementById('info-architecture-body'));
+
+    const archHeader = document.getElementById('info-architecture-header');
+    Helpers.makeCollapsible(archHeader, {
+      key: 'info_architecture',
+      title: archHeader.querySelector('.section-title'),
+    });
   }
 
   return { render };

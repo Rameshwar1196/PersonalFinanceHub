@@ -84,17 +84,20 @@ const BudgetModule = (() => {
       <!-- Chart -->
       <div class="two-col">
         <div class="card">
-          <div class="card-title">Budget vs Actual Spending</div>
+          <div class="card-title" id="budget-chart-title">Budget vs Actual Spending</div>
           <div class="chart-container" style="height:300px;">
             <canvas id="budget-bar-chart"></canvas>
           </div>
         </div>
         <div class="card">
-          <div class="card-title">Budget Summary</div>
+          <div class="card-title" id="budget-summary-title">Budget Summary</div>
           <div id="budget-progress-list"></div>
         </div>
       </div>
     `;
+
+    Helpers.makeCollapsible(document.getElementById('budget-chart-title'), { key: 'budget_vs_actual' });
+    Helpers.makeCollapsible(document.getElementById('budget-summary-title'), { key: 'budget_summary' });
 
     document.getElementById('budget-month').addEventListener('change', e => {
       selectedMonth = e.target.value;

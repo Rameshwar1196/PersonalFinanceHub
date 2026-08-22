@@ -2309,6 +2309,80 @@ body.auth-mode .auth-container { display: flex; }
   flex-shrink: 0;
 }
 
+/* Generic collapsible sections (Helpers.makeCollapsible) */
+.pfh-collapse-header { cursor: pointer; user-select: none; border-radius: 8px; transition: background 0.15s ease, color 0.15s ease; }
+.pfh-collapse-header:hover {
+  background: color-mix(in srgb, var(--clr-primary) 10%, transparent);
+  color: var(--clr-primary);
+}
+.pfh-collapse-header:hover .pfh-collapse-chevron { color: var(--clr-primary); transform: scale(1.2); }
+.pfh-collapse-header:hover .pfh-collapse-chevron.is-collapsed { transform: rotate(-90deg) scale(1.2); }
+.pfh-collapse-chevron {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--clr-text-muted);
+  transition: transform 0.2s ease, color 0.15s ease;
+}
+.pfh-collapse-chevron.is-collapsed { transform: rotate(-90deg); }
+.pfh-collapse-hidden { display: none !important; }
+
+/* Show more / less toggle buttons */
+.sg-toggle-btn:hover, .inv-toggle-btn:hover, .notes-toggle-btn:hover {
+  background: var(--clr-primary);
+  color: #fff;
+  border-color: var(--clr-primary);
+}
+
+/* Top-bar back button */
+.back-btn {
+  border: 1px solid var(--clr-border);
+  background: var(--clr-surface);
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  font-size: 16px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--clr-text);
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.back-btn:hover {
+  background: linear-gradient(135deg, var(--clr-primary), #7c3aed);
+  color: #fff;
+  border-color: transparent;
+  transform: translateX(-2px);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--clr-primary) 40%, transparent);
+}
+.back-btn.hidden { display: none; }
+
+/* Select-to-reveal card actions (Savings Goals & Investments) */
+.sg-goal-card { cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.sg-goal-card .sg-card-actions { display: none; }
+.sg-goal-card.is-selected .sg-card-actions { display: flex; gap: 8px; }
+.sg-goal-card.is-selected {
+  border: 1px solid var(--clr-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--clr-primary) 25%, transparent);
+}
+.sg-goal-card:not(.is-selected):hover { border-color: var(--clr-primary); }
+.inv-tile { cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.inv-tile .inv-tile-actions { display: none; }
+.inv-tile.is-selected .inv-tile-actions { display: flex; }
+.inv-tile.is-selected {
+  border: 1px solid var(--clr-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--clr-primary) 25%, transparent);
+}
+.inv-tile:not(.is-selected):hover { border-color: var(--clr-primary); }
+.card-select-hint {
+  font-size: 11px;
+  color: var(--clr-text-muted);
+  margin-top: 8px;
+  font-style: italic;
+}
+
 @media (max-width: 860px) {
   .notes-grid {
     grid-template-columns: 1fr;

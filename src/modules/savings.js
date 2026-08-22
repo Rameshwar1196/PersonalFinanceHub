@@ -38,6 +38,7 @@ const SavingsModule = (() => {
     family: '👨‍👩‍👧‍👦',
   };
   const collapsedGoalIds = new Set();
+  let selectedGoalId = null;
 
   function getGoals() {
     return Storage.get('savings_goals', []);
@@ -137,6 +138,14 @@ const SavingsModule = (() => {
     document.getElementById('sg-deposit-save').addEventListener('click', addDeposit);
     bindIconAutocomplete();
     Helpers.enforceDateInput('sg-deadline');
+
+    document.getElementById('sg-goals-grid').addEventListener('click', e => {
+      if (e.target.closest('button, a, input, select, label')) return;
+      const card = e.target.closest('.sg-goal-card');
+      if (!card) return;
+      selectedGoalId = selectedGoalId === card.dataset.goalId ? null : card.dataset.goalId;
+      renderGoals();
+    });
 
     renderGoals();
   }
@@ -377,7 +386,7 @@ const SavingsModule = (() => {
       const etaAtPlan = monthsToGoalAtPlan ? addMonthsLabel(monthsToGoalAtPlan) : '';
 
       return `
-        <div class="card" style="position:relative;">
+        <div class="card sg-goal-card ${selectedGoalId === g.id ? 'is-selected' : ''}" data-goal-id="${g.id}" style="position:relative;" title="${selectedGoalId === g.id ? 'Click to hide goal actions' : 'Click to select this goal and show actions'}">
           ${achieved ? '<div style="position:absolute;top:12px;right:12px;font-size:22px;">🏆</div>' : ''}
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:12px;">
             <div style="display:flex;align-items:center;gap:10px;">
@@ -387,7 +396,7 @@ const SavingsModule = (() => {
               ${g.deadline ? `<div style="font-size:12px;color:var(--clr-text-muted);">Target: ${Helpers.formatDate(g.deadline)}</div>` : ''}
             </div>
             </div>
-            <button class="btn btn-outline btn-sm sg-toggle-btn" onclick="SavingsModule._toggleCollapse('${g.id}')">${isCollapsed ? 'Show more' : 'Show less'}</button>
+            <button class="btn btn-outline btn-sm sg-toggle-btn" title="${isCollapsed ? 'Show full goal details and insights' : 'Hide goal details to keep the list compact'}" onclick="SavingsModule._toggleCollapse('${g.id}')">${isCollapsed ? 'Show more' : 'Show less'}</button>
           </div>
 
           <div class="sg-card-collapsible ${isCollapsed ? 'is-collapsed' : ''}">
@@ -421,11 +430,12 @@ const SavingsModule = (() => {
           ${monthsToGoalAtPlan ? `<div style="font-size:13px;background:var(--clr-surface-alt);padding:10px 12px;border-radius:var(--radius-sm);margin-bottom:12px;color:var(--clr-text-muted);">At your current monthly plan, you can reach this goal in ~${monthsToGoalAtPlan} months (${etaAtPlan}).</div>` : ''}
           </div>
 
-          <div style="display:flex;gap:8px;">
-            ${!achieved ? `<button class="btn btn-success btn-sm" onclick="SavingsModule._addSavings('${g.id}')">+ Add Savings</button>` : '<span class="badge badge-success">✅ Achieved!</span>'}
-            <button class="btn btn-outline btn-sm" onclick="SavingsModule._edit('${g.id}')">✏️ Edit</button>
-            <button class="btn btn-danger btn-sm" onclick="SavingsModule._delete('${g.id}')">🗑</button>
+          <div class="sg-card-actions">
+            ${!achieved ? `<button class="btn btn-success btn-sm" title="Record money saved towards this goal" onclick="SavingsModule._addSavings('${g.id}')">+ Add Savings</button>` : '<span class="badge badge-success">✅ Achieved!</span>'}
+            <button class="btn btn-outline btn-sm" title="Edit goal name, target, or deadline" onclick="SavingsModule._edit('${g.id}')">✏️ Edit</button>
+            <button class="btn btn-danger btn-sm" title="Move this goal to the recycle bin" onclick="SavingsModule._delete('${g.id}')">🗑</button>
           </div>
+          ${selectedGoalId === g.id ? '' : '<div class="card-select-hint">Click the card to manage this goal</div>'}
         </div>`;
     }).join('');
   }

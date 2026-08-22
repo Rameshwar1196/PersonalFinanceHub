@@ -8,6 +8,7 @@ const InvestmentsModule = (() => {
   const HISTORY_COLLAPSE_LIMIT = 6;
   let pendingUploadDocs = [];
   const collapsedInvestmentIds = new Set();
+  let selectedInvestmentId = null;
   const historyExpandedState = new Map();
   const historySectionCollapsedState = new Map();
   let historyUndoState = null;
@@ -316,6 +317,13 @@ const InvestmentsModule = (() => {
     `;
 
     document.getElementById('inv-add-btn')?.addEventListener('click', () => openModal());
+    document.getElementById('inv-grid')?.addEventListener('click', e => {
+      if (e.target.closest('button, a, input, select, label')) return;
+      const tile = e.target.closest('.inv-tile');
+      if (!tile) return;
+      selectedInvestmentId = selectedInvestmentId === tile.dataset.invId ? null : tile.dataset.invId;
+      renderCards(getActiveFilter());
+    });
     document.getElementById('inv-modal-close')?.addEventListener('click', closeModal);
     document.getElementById('inv-cancel-btn')?.addEventListener('click', closeModal);
     document.getElementById('inv-save-btn')?.addEventListener('click', saveInvestment);
@@ -1121,7 +1129,7 @@ const InvestmentsModule = (() => {
           : { label: 'Other', cls: 'inv-cat-other', icon: '💼', accent: '#f59e0b' };
 
       return `
-        <div class="inv-tile" style="--inv-accent:${catMeta.accent};">
+        <div class="inv-tile ${selectedInvestmentId === item.id ? 'is-selected' : ''}" data-inv-id="${item.id}" style="--inv-accent:${catMeta.accent};" title="${selectedInvestmentId === item.id ? 'Click to hide investment actions' : 'Click to select this investment and show actions'}">
           <div class="inv-tile-top">
             <div class="inv-tile-icon">${catMeta.icon}</div>
             <div class="inv-tile-head">
@@ -1130,7 +1138,7 @@ const InvestmentsModule = (() => {
             </div>
             <div class="inv-tile-head-right">
               <span class="inv-cat-badge ${catMeta.cls}">${catMeta.label}</span>
-              <button class="btn btn-outline btn-sm inv-toggle-btn" onclick="InvestmentsModule._toggleCollapse('${item.id}')">${isCollapsed ? 'Show more' : 'Show less'}</button>
+              <button class="btn btn-outline btn-sm inv-toggle-btn" title="${isCollapsed ? 'Show full investment details' : 'Hide details to keep the list compact'}" onclick="InvestmentsModule._toggleCollapse('${item.id}')">${isCollapsed ? 'Show more' : 'Show less'}</button>
             </div>
           </div>
 
@@ -1168,12 +1176,13 @@ const InvestmentsModule = (() => {
           </div>
 
           <div class="inv-tile-actions">
-            <button class="btn btn-success btn-sm" onclick="InvestmentsModule._add('${item.id}')">+ Add</button>
-            ${item.nextDue ? `<button class="btn btn-outline btn-sm" onclick="InvestmentsModule._markPremiumPaid('${item.id}')">Mark Paid</button>` : ''}
-            <button class="btn btn-outline btn-sm" onclick="InvestmentsModule._history('${item.id}')">Manage</button>
-            <button class="btn btn-outline btn-sm" onclick="InvestmentsModule._edit('${item.id}')">Edit</button>
-            <button class="btn btn-danger btn-sm" onclick="InvestmentsModule._delete('${item.id}')">Delete</button>
+            <button class="btn btn-success btn-sm" title="Add value or contribution to this investment" onclick="InvestmentsModule._add('${item.id}')">+ Add</button>
+            ${item.nextDue ? `<button class="btn btn-outline btn-sm" title="Mark the next premium as paid" onclick="InvestmentsModule._markPremiumPaid('${item.id}')">Mark Paid</button>` : ''}
+            <button class="btn btn-outline btn-sm" title="View and manage payment history" onclick="InvestmentsModule._history('${item.id}')">Manage</button>
+            <button class="btn btn-outline btn-sm" title="Edit investment details" onclick="InvestmentsModule._edit('${item.id}')">Edit</button>
+            <button class="btn btn-danger btn-sm" title="Delete this investment" onclick="InvestmentsModule._delete('${item.id}')">Delete</button>
           </div>
+          ${selectedInvestmentId === item.id ? '' : '<div class="card-select-hint">Click the card to manage this investment</div>'}
         </div>
       `;
     }).join('');

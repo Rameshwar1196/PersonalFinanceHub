@@ -102,5 +102,63 @@ const Helpers = (() => {
     return `${y}-${m}`;
   }
 
-  return { formatINR, formatINR2, formatDate, todayISO, isValidISODate, enforceDateInput, monthLabel, uid, toast, percent, clampColor, getMonthRange, currentMonthStr };
+  /**
+   * Makes a header toggle the visibility of its following sibling elements.
+   * options: { key: persistence id, title: element to receive the chevron, items: explicit elements }
+   */
+  function makeCollapsible(header, options = {}) {
+    if (!header || header.dataset.pfhCollapsible) return;
+    header.dataset.pfhCollapsible = '1';
+    const titleEl = options.title || header;
+
+    let items = options.items;
+    if (!items) {
+      items = [];
+      let node = header.nextElementSibling;
+      while (node) {
+        if (node.classList.contains('modal-overlay')) break;
+        items.push(node);
+        node = node.nextElementSibling;
+      }
+    }
+    if (!items.length) return;
+
+    const chevron = document.createElement('span');
+    chevron.className = 'pfh-collapse-chevron';
+    chevron.textContent = '\u25BE';
+    titleEl.appendChild(chevron);
+    header.classList.add('pfh-collapse-header');
+    titleEl.setAttribute('role', 'button');
+    titleEl.setAttribute('tabindex', '0');
+
+    const storageKey = options.key ? 'pfh_collapse_' + options.key : null;
+    const stored = storageKey ? localStorage.getItem(storageKey) : null;
+    // Sections start collapsed unless the user expanded them before.
+    let collapsed = stored !== null ? stored === '1' : options.defaultCollapsed !== false;
+
+    const apply = () => {
+      items.forEach(el => el.classList.toggle('pfh-collapse-hidden', collapsed));
+      chevron.classList.toggle('is-collapsed', collapsed);
+      titleEl.setAttribute('aria-expanded', String(!collapsed));
+      titleEl.title = collapsed ? 'Click to expand this section' : 'Click to collapse this section';
+    };
+    const toggle = () => {
+      collapsed = !collapsed;
+      apply();
+      if (storageKey) localStorage.setItem(storageKey, collapsed ? '1' : '0');
+    };
+
+    header.addEventListener('click', e => {
+      if (e.target.closest('button, a, input, select, textarea, label')) return;
+      toggle();
+    });
+    titleEl.addEventListener('keydown', e => {
+      if (e.target !== titleEl || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      toggle();
+    });
+    apply();
+  }
+
+  return { formatINR, formatINR2, formatDate, todayISO, isValidISODate, enforceDateInput, monthLabel, uid, toast, percent, clampColor, getMonthRange, currentMonthStr, makeCollapsible };
 })();

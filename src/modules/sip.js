@@ -97,7 +97,7 @@ const SipModule = (() => {
         </div>
       </div>
 
-      <div class="section-header" style="margin-top:24px;">
+      <div class="section-header" id="sip-tracker-header" style="margin-top:24px;">
         <h3 class="section-title">Mutual Funds & SIP Tracker</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-primary btn-sm" id="sip-tracker-add">+ Add Fund</button>
@@ -218,6 +218,13 @@ const SipModule = (() => {
 
     bindSliders();
     bindTrackerEvents();
+    const sipTrackerHeader = document.getElementById('sip-tracker-header');
+    if (sipTrackerHeader) {
+      Helpers.makeCollapsible(sipTrackerHeader, {
+        key: 'sip_tracker',
+        title: sipTrackerHeader.querySelector('.section-title'),
+      });
+    }
     Helpers.enforceDateInput('sip-fund-next-date');
     calculate();
     renderTracker();
