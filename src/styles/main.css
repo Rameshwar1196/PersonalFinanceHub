@@ -36,6 +36,110 @@
   --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
 }
 
+/* Dark theme palette */
+[data-theme="dark"] {
+  --clr-primary: #6366f1;
+  --clr-primary-dark: #4f46e5;
+  --clr-primary-light: #818cf8;
+  --clr-danger-light: #451a1a;
+
+  --clr-bg: #0f172a;
+  --clr-surface: #1e293b;
+  --clr-surface-alt: #263349;
+  --clr-border: #334155;
+  --clr-text: #e2e8f0;
+  --clr-text-muted: #94a3b8;
+  --clr-text-light: #64748b;
+
+  --shadow-sm: 0 1px 3px rgba(0,0,0,.4), 0 1px 2px rgba(0,0,0,.3);
+  --shadow-md: 0 4px 6px -1px rgba(0,0,0,.5), 0 2px 4px -1px rgba(0,0,0,.4);
+  --shadow-lg: 0 10px 15px -3px rgba(0,0,0,.5), 0 4px 6px -2px rgba(0,0,0,.4);
+}
+
+[data-theme="dark"] .session-user {
+  background: var(--clr-surface-alt);
+  border-color: var(--clr-border);
+}
+
+/* ============================================================
+   Dark theme component overrides (hardcoded light styles)
+   ============================================================ */
+[data-theme="dark"] .profile-menu-avatar { background: var(--clr-surface-alt); color: var(--clr-text); }
+[data-theme="dark"] .profile-menu-item-danger:hover { background: rgba(239, 68, 68, .15); }
+
+/* Flatten light gradients and tinted panels to dark surfaces */
+[data-theme="dark"] .emi-top-shell-inner,
+[data-theme="dark"] .emi-tracker-shell > .section-header,
+[data-theme="dark"] .emi-tracker-shell > .card,
+[data-theme="dark"] .emi-tracker-shell > .stats-grid,
+[data-theme="dark"] .emi-tracker-shell > .two-col {
+  background: var(--clr-bg);
+}
+
+[data-theme="dark"] .emi-suggestions-layer,
+[data-theme="dark"] .emi-card-input,
+[data-theme="dark"] .emi-card-mix,
+[data-theme="dark"] .emi-card-snapshot,
+[data-theme="dark"] .emi-smart-suggestions,
+[data-theme="dark"] .emi-suggestions-layer .emi-smart-suggestions,
+[data-theme="dark"] .emi-card-snapshot .emi-smart-suggestions,
+[data-theme="dark"] .emi-tracker-toolbar,
+[data-theme="dark"] .emi-suggestion-item,
+[data-theme="dark"] .dashboard-stats-grid .stat-card,
+[data-theme="dark"] .dashboard-content .dashboard-panel,
+[data-theme="dark"] .investments-page > .section-header,
+[data-theme="dark"] .investments-page > .section-header:nth-of-type(2),
+[data-theme="dark"] .investments-page #inv-summary .stat-card:nth-child(1),
+[data-theme="dark"] .investments-page #inv-summary .stat-card:nth-child(2),
+[data-theme="dark"] .investments-page #inv-summary .stat-card:nth-child(3),
+[data-theme="dark"] .investments-page #inv-summary .stat-card:nth-child(4),
+[data-theme="dark"] .investments-page #inv-grid .card,
+[data-theme="dark"] .expenses-header,
+[data-theme="dark"] .expenses-filter-card,
+[data-theme="dark"] .expenses-total-display,
+[data-theme="dark"] .expenses-stat-card,
+[data-theme="dark"] .expenses-stat-card.tone-indigo,
+[data-theme="dark"] .expenses-stat-card.tone-cyan,
+[data-theme="dark"] .expenses-stat-card.tone-emerald,
+[data-theme="dark"] .expenses-stat-card.tone-amber,
+[data-theme="dark"] .expenses-panel,
+[data-theme="dark"] .expenses-panel-chart,
+[data-theme="dark"] .expenses-panel-transactions,
+[data-theme="dark"] .expenses-panel .table-wrapper,
+[data-theme="dark"] .notes-card,
+[data-theme="dark"] .notes-card.is-completed {
+  background: var(--clr-surface);
+  border-color: var(--clr-border);
+}
+
+[data-theme="dark"] .dashboard-content {
+  background:
+    radial-gradient(900px 360px at 0% 0%, rgba(99, 102, 241, .12) 0%, transparent 65%),
+    radial-gradient(900px 360px at 100% 100%, rgba(6, 182, 212, .10) 0%, transparent 62%),
+    linear-gradient(145deg, #131c33 0%, #0f172a 44%, #10202e 100%);
+  border-color: var(--clr-border);
+}
+
+[data-theme="dark"] .expenses-panel .data-table thead th { background: var(--clr-surface-alt); }
+[data-theme="dark"] .expenses-tx-table thead tr th { border-bottom-color: var(--clr-border); }
+
+/* Status tints on dark */
+[data-theme="dark"] .emi-suggestion-item.is-danger  { background: rgba(239, 68, 68, .14);  border-color: rgba(239, 68, 68, .4); }
+[data-theme="dark"] .emi-suggestion-item.is-warning { background: rgba(245, 158, 11, .14); border-color: rgba(245, 158, 11, .4); }
+[data-theme="dark"] .emi-suggestion-item.is-success { background: rgba(16, 185, 129, .14); border-color: rgba(16, 185, 129, .4); }
+[data-theme="dark"] .emi-suggestion-item.is-info    { background: rgba(59, 130, 246, .14); border-color: rgba(59, 130, 246, .4); }
+[data-theme="dark"] .caps-warning { background: rgba(245, 158, 11, .14); border-color: rgba(245, 158, 11, .4); color: #fbbf24; }
+[data-theme="dark"] .expenses-backfilled-chip { background: rgba(250, 204, 21, .15); color: #fde047; border-color: rgba(250, 204, 21, .4); }
+[data-theme="dark"] .password-strength-wrap { background: var(--clr-surface-alt); }
+[data-theme="dark"] .password-strength-bar-bg { background: var(--clr-border); }
+[data-theme="dark"] .notes-attachment:hover { border-color: var(--clr-primary); background: var(--clr-surface-alt); }
+[data-theme="dark"] .sync-status-badge.sync-loading,
+[data-theme="dark"] .sync-status-badge.sync-syncing { background: rgba(245, 158, 11, .14); border-color: rgba(245, 158, 11, .4); color: #fbbf24; }
+[data-theme="dark"] .sync-status-badge.sync-synced { background: rgba(16, 185, 129, .14); border-color: rgba(16, 185, 129, .4); color: #34d399; }
+[data-theme="dark"] .inv-cat-lic { background: rgba(59, 130, 246, .15); color: #93c5fd; border-color: rgba(59, 130, 246, .4); }
+[data-theme="dark"] .inv-cat-term { background: rgba(16, 185, 129, .15); color: #6ee7b7; border-color: rgba(16, 185, 129, .4); }
+[data-theme="dark"] .inv-cat-other { background: rgba(245, 158, 11, .15); color: #fcd34d; border-color: rgba(245, 158, 11, .4); }
+
 /* ============================================================
    Reset & Base
    ============================================================ */
@@ -2358,6 +2462,26 @@ body.auth-mode .auth-container { display: flex; }
   box-shadow: 0 4px 12px color-mix(in srgb, var(--clr-primary) 40%, transparent);
 }
 .back-btn.hidden { display: none; }
+
+/* Theme toggle button */
+.theme-toggle {
+  border: 1px solid var(--clr-border);
+  background: var(--clr-surface-alt);
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.theme-toggle:hover {
+  transform: rotate(20deg) scale(1.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--clr-primary) 25%, transparent);
+  background: var(--clr-surface);
+}
 
 /* Select-to-reveal card actions (Savings Goals & Investments) */
 .sg-goal-card { cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }

@@ -188,6 +188,9 @@ const DashboardModule = (() => {
     const allExpenses = ExpensesModule.getExpenses();
     const monthExp = allExpenses.filter(e => e.date >= start && e.date <= end);
     const totalSpent = monthExp.reduce((sum, item) => sum + safeNumber(item.amount), 0);
+    const prevRange = Helpers.getMonthRange(getPreviousMonthStr(month));
+    const prevMonthExp = allExpenses.filter(e => e.date >= prevRange.start && e.date <= prevRange.end);
+    const prevTotalSpent = prevMonthExp.reduce((sum, item) => sum + safeNumber(item.amount), 0);
     const savings = SavingsModule.getTotalSaved();
     const goals = SavingsModule.getGoals();
 
@@ -237,7 +240,7 @@ const DashboardModule = (() => {
     renderCashflow(cashflow);
     renderTrendChart(allExpenses);
     renderCategoryChart(monthExp);
-    renderInsights({ totalSpent, goals, investments, loans, todayBoard, cashflow, health });
+    renderInsights({ totalSpent, goals, investments, loans, todayBoard, cashflow, health, prevTotalSpent, monthExp, prevMonthExp });
     renderRecent(allExpenses);
   }
 
@@ -1942,7 +1945,7 @@ const DashboardModule = (() => {
     });
   }
 
-  function renderInsights({ totalSpent, goals, investments, loans, todayBoard, cashflow, health }) {
+  function renderInsights({ totalSpent, goals, investments, loans, todayBoard, cashflow, health, prevTotalSpent = 0, monthExp = [], prevMonthExp = [] }) {
     const el = document.getElementById('dash-insights');
     const insights = [];
 
@@ -1952,6 +1955,35 @@ const DashboardModule = (() => {
 
     if (todayBoard.todayCount > 0) {
       insights.push({ icon: '📅', text: `<strong>${todayBoard.todayCount}</strong> item${todayBoard.todayCount > 1 ? 's are' : ' is'} due today totaling <strong>${Helpers.formatINR(Math.round(todayBoard.todayAmount))}</strong>.` });
+    }
+
+    // Month-over-month spending comparison
+    if (prevTotalSpent > 0 && totalSpent > 0) {
+      const changePct = Math.round(((totalSpent - prevTotalSpent) / prevTotalSpent) * 100);
+      if (changePct >= 5) {
+        insights.push({ icon: '📈', text: `You are spending <strong>${changePct}% more</strong> than last month (${Helpers.formatINR(Math.round(totalSpent))} vs ${Helpers.formatINR(Math.round(prevTotalSpent))}).` });
+      } else if (changePct <= -5) {
+        insights.push({ icon: '📉', text: `Nice — you are spending <strong>${Math.abs(changePct)}% less</strong> than last month (${Helpers.formatINR(Math.round(totalSpent))} vs ${Helpers.formatINR(Math.round(prevTotalSpent))}).` });
+      } else {
+        insights.push({ icon: '⚖️', text: `Spending is <strong>steady</strong> compared to last month (${Helpers.formatINR(Math.round(totalSpent))} vs ${Helpers.formatINR(Math.round(prevTotalSpent))}).` });
+      }
+
+      const sumByCategory = list => list.reduce((map, e) => {
+        const cat = e.category || 'Other';
+        map[cat] = (map[cat] || 0) + safeNumber(e.amount);
+        return map;
+      }, {});
+      const curCats = sumByCategory(monthExp);
+      const prevCats = sumByCategory(prevMonthExp);
+      let topCat = null;
+      let topRise = 0;
+      Object.keys(curCats).forEach(cat => {
+        const rise = curCats[cat] - (prevCats[cat] || 0);
+        if (rise > topRise) { topRise = rise; topCat = cat; }
+      });
+      if (topCat && topRise >= 500) {
+        insights.push({ icon: '🔎', text: `Biggest increase: <strong>${escHtml(topCat)}</strong> is up <strong>${Helpers.formatINR(Math.round(topRise))}</strong> vs last month.` });
+      }
     }
 
     if (cashflow.netScheduled < 0) {
@@ -1987,7 +2019,7 @@ const DashboardModule = (() => {
       insights.push({ icon: '✅', text: 'Everything looks stable right now. Keep contributions and repayments moving to preserve momentum.' });
     }
 
-    el.innerHTML = insights.slice(0, 6).map(item => `
+    el.innerHTML = insights.slice(0, 8).map(item => `
       <div style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--clr-border);">
         <span style="font-size:20px;flex-shrink:0;">${item.icon}</span>
         <span style="font-size:14px;color:var(--clr-text-muted);line-height:1.55;">${item.text}</span>

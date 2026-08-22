@@ -6,6 +6,16 @@
   <title>Personal Finance Hub</title>
   <link rel="stylesheet" href="src/styles/main.css" />
   <link rel="stylesheet" href="src/styles/components.css" />
+  <script>
+    // Apply saved theme before first paint to avoid flash
+    (function() {
+      try {
+        if (localStorage.getItem('pfh_theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -110,6 +120,7 @@
       <button id="back-btn" class="back-btn hidden" type="button" title="Go back to the previous section" aria-label="Go back">←</button>
       <h1 id="page-title" class="page-title">Dashboard</h1>
       <div class="top-bar-right">
+        <button id="theme-toggle" class="theme-toggle" type="button" title="Switch to dark mode" aria-label="Toggle dark mode">🌙</button>
         <span id="sync-status" class="sync-status-badge hidden">Sync idle</span>
         <span id="current-date" class="current-date"></span>
         <div id="profile-menu-wrap" class="profile-menu-wrap hidden">

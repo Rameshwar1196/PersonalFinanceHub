@@ -136,6 +136,7 @@ const App = (() => {
       setupNav();
       setupLogout();
       setupProfileMenu();
+      setupThemeToggle();
       isBootstrapped = true;
     }
 
@@ -952,6 +953,32 @@ const App = (() => {
     window.addEventListener('hashchange', () => {
       const route = getRouteFromHash();
       if (route && route !== currentModule) loadModule(route);
+    });
+  }
+
+  function setupThemeToggle() {
+    const btn = document.getElementById('theme-toggle');
+    if (!btn) return;
+
+    const applyTheme = theme => {
+      document.documentElement.setAttribute('data-theme', theme);
+      btn.textContent = theme === 'dark' ? '☀️' : '🌙';
+      btn.title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+      if (window.Chart) {
+        Chart.defaults.color = theme === 'dark' ? '#94a3b8' : '#666';
+        Chart.defaults.borderColor = theme === 'dark' ? 'rgba(148,163,184,0.15)' : 'rgba(0,0,0,0.1)';
+      }
+    };
+
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+
+    btn.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      localStorage.setItem(SYS_PFX + 'theme', next);
+      applyTheme(next);
+      // Re-render the active module so charts pick up the new palette
+      MODULE_MAP[currentModule]?.module.render();
+      normalizeModuleButtons();
     });
   }
 
