@@ -3,9 +3,11 @@
   "version": "1.0.0",
   "description": "Personal Finance Hub – expense tracker, EMI/SIP calculators, budget planner, and more",
   "scripts": {
-    "start": "npx live-server --port=3000 --open=index.html --ignore=backend"
+    "start": "npx live-server --port=3000 --open=index.html --ignore=backend",
+    "build": "echo 'No build step needed' && exit 0"
   },
   "devDependencies": {
     "live-server": "^1.2.2"
   }
 }
+
