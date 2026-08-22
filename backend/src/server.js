@@ -36,8 +36,6 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
-app.use(errorHandler);
-
 // Initialize DB once (works for both local and Vercel serverless cold starts)
 let dbInitialized = false;
 let dbInitPromise = null;
@@ -52,12 +50,17 @@ function ensureDatabase() {
 }
 
 // Ensure DB is connected then delegate to route handlers
-app.use('/api/auth', (req, res, next) => {
-  ensureDatabase().then(next).catch(() => res.status(503).json({ error: 'Database not ready. Please retry.' }));
-}, authRoutes);
-app.use('/api/data', (req, res, next) => {
-  ensureDatabase().then(next).catch(() => res.status(503).json({ error: 'Database not ready. Please retry.' }));
-}, dataRoutes);
+function withDatabase(req, res, next) {
+  ensureDatabase().then(next).catch(err => {
+    console.error('Database init failed:', err);
+    res.status(503).json({ error: 'Database not ready. Please retry.' });
+  });
+}
+
+app.use('/api/auth', withDatabase, authRoutes);
+app.use('/api/data', withDatabase, dataRoutes);
+
+app.use(errorHandler);
 
 // Export app for Vercel serverless
 module.exports = app;

@@ -27,6 +27,12 @@ if (useEmbedded) {
 
   const { Pool } = require('pg');
   const isLocalDatabase = /localhost|127\.0\.0\.1/i.test(connectionString);
+
+  // Supabase direct hosts are IPv6-only; IPv4 networks (incl. Vercel) must use the Supavisor pooler.
+  if (/@db\.[a-z0-9]+\.supabase\.co/i.test(connectionString)) {
+    console.warn('WARNING: Using Supabase direct host (db.*.supabase.co). This is IPv6-only and will fail with ENOTFOUND on IPv4 networks such as Vercel. Use the pooler host (aws-*.pooler.supabase.com) instead.');
+  }
+
   const dbSslConfig = process.env.DB_SSL
     ? (process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false)
     : (isLocalDatabase ? false : { rejectUnauthorized: false });
