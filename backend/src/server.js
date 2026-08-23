@@ -57,6 +57,33 @@ function withDatabase(req, res, next) {
   });
 }
 
+// Reports only the driver error code so deployment issues can be diagnosed without exposing credentials.
+app.get('/api/health/db', (req, res) => {
+  ensureDatabase()
+    .then(() => res.json({ database: 'connected' }))
+    .catch(err => res.status(503).json({
+      database: 'error',
+      code: err.code || 'UNKNOWN',
+      hint: getDbErrorHint(err.code),
+    }));
+});
+
+function getDbErrorHint(code) {
+  switch (code) {
+    case 'ENOTFOUND':
+      return 'Host did not resolve. Supabase direct hosts (db.*.supabase.co) are IPv6-only; use the pooler host aws-*.pooler.supabase.com.';
+    case 'ETIMEDOUT':
+    case 'ECONNREFUSED':
+      return 'Host resolved but refused/timed out. Check the port (6543 pooler / 5432 session) and that the project is not paused.';
+    case '28P01':
+      return 'Password authentication failed. For the pooler, the username must be postgres.<project-ref>.';
+    case '3D000':
+      return 'Database does not exist. Check the database name at the end of the connection string.';
+    default:
+      return 'Check DATABASE_URL, DB_SSL, and that the database project is active.';
+  }
+}
+
 app.use('/api/auth', withDatabase, authRoutes);
 app.use('/api/data', withDatabase, dataRoutes);
 
